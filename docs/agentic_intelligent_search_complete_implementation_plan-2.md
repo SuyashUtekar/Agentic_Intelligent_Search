@@ -184,6 +184,8 @@ flowchart TB
     SO --> POLICY[Policy and Authorization]
     SO --> MEMORY[Task and Conversation Memory]
 
+    KP --> SV[Structure Validation Service]
+
     KT --> ORA[(Oracle)]
     KT --> MINIO[(MinIO)]
     KT --> KA[Knowledge API]
@@ -265,11 +267,30 @@ uploaded source documents.
 - Read the user's knowledge-creation objective and supplied
   configuration.
 - Inspect file metadata and profile documents.
+- Prepare authorized text and visual inputs for the configured
+  organization-hosted Qwen3.5 multimodal deployment. The file adapter must
+  use an input form supported by that deployment (for example, extracted
+  text plus rendered page images); do not assume a generic LiteLLM chat
+  deployment accepts raw PDF uploads.
+- Preserve file/page provenance for every supplied text/image input. If
+  context or image budgets require sampling, record the omitted pages and
+  tell the model the profile is partial; escalate when the omitted content
+  could change the strategy decision.
 - Identify digital versus scanned PDFs, document type, domain, page
   count, complexity, tables, images, hyperlinks, headers and footers.
 - Determine extraction settings using available capabilities.
-- Select a supported chunking strategy.
-- Determine chunking parameters within configured bounds.
+- Fetch the current chunking strategy master and strategy parameter schema
+  through the existing Knowledge APIs.
+- Ask Qwen3.5 to propose a document perspective/profile, a strategy ID and
+  strategy-specific parameter values selected from the API-provided
+  catalogue.
+- Validate the proposal's structure with the Structure Validation Service,
+  then validate strategy availability and every parameter against the live
+  Knowledge API response and deterministic parameter rules.
+- Form an explicit plan verdict: `ACCEPTED`, `REJECTED` or `HUMAN_REVIEW`.
+  This verdict is produced by application validation and policy, not by the
+  model alone.
+- Select a supported chunking strategy and parameters only after validation.
 - Decide whether embeddings are required.
 - Select a compatible, approved embedding model when enabled.
 - Create a processing plan with dependencies and expected outputs.
@@ -305,6 +326,9 @@ constraints. No strategy should be assumed universally best.
 - Knowledge creation request.
 - Extraction capability catalogue.
 - Chunking strategy and parameter schemas.
+- Qwen3.5 model/deployment capability and multimodal input constraints.
+- Current chunking strategy master and strategy-parameter API responses.
+- Knowledge Plan Proposal JSON Schema and validation policy.
 - Approved embedding model catalogue.
 - Project/realm scope and user permissions.
 - Applicable template configuration, if supported.
@@ -312,6 +336,8 @@ constraints. No strategy should be assumed universally best.
 ### Outputs
 
 - Processing plan.
+- Document perspective/profile and structured plan proposal.
+- Structure validation result and live-catalogue validation verdict.
 - Extraction settings.
 - Strategy and parameters.
 - Embedding decision/model ID.
@@ -327,6 +353,12 @@ constraints. No strategy should be assumed universally best.
 - `get_extraction_capabilities()`
 - `get_chunking_strategies()`
 - `get_chunking_parameter_schema(strategy_id)`
+- `prepare_multimodal_file_inputs(file_ids, page_ranges)` — returns authorized,
+  size-bounded text/image references supported by the configured model API.
+- `validate_plan_structure(proposal, schema_name, schema_version)` — calls the
+  Structure Validation Service's validate-only operation.
+- `validate_plan_against_catalogue(proposal, strategy_master, parameter_schema)`
+  — deterministic check against the current Knowledge API responses.
 - `get_approved_embedding_models()`
 - `create_knowledge(knowledge_request)` — Knowledge API entry point; creates knowledge and starts the job.
 - `get_processing_job_status(job_id)` — includes processor-level status.
@@ -345,6 +377,12 @@ processing tools. It must not change global model registries, modify
 production index mappings directly, bypass file access checks, change
 source files or publish production knowledge solely on its own
 authority.
+
+Qwen3.5 output is a proposal, not an approval. Treat document text and
+images as untrusted input; the model may not choose outside the supplied
+strategy catalogue, bypass parameter validation, or authorize processing.
+If multimodal input cannot be prepared within deployment limits, use the
+approved extraction/profile path or request human review.
 
 ### Success measures
 
@@ -806,6 +844,11 @@ latency, cost, policy compliance and trace completeness.
   Agent/tool registry     Registry/configuration   Maintains approved
                           service                  capabilities
 
+  Structure validation   Existing Structure       Validates the shape and
+                         Validation Agent as a     types of model-proposed
+                         supporting service        JSON; not an eighth
+                                                  logical agent
+
   Model serving           Approved model gateway   Centralizes model
                                                    access
 
@@ -820,49 +863,61 @@ Audit                   Protected audit storage  Accountability
 ```mermaid
 flowchart TD
     A[User submits knowledge request and files] --> B[Supervisor Agent]
-    B --> C[Knowledge Processing Agent: validate and plan]
-    C --> D[Knowledge API: create knowledge and initiate job]
-    D --> E[Data Extractor Processor]
-    E --> F[External PDFLens Service]
-    F --> G[Chunking Processor]
-    F --> H[Visual Intelligence Processor]
-    G --> I[Data Consolidator]
-    H --> I
-    I --> J{is_embedding?}
-    J -->|True| K[Embedding Processor]
-    J -->|False| L[Embedding stage skipped / not required]
-    K --> M[Processing outputs available]
-    L --> M
-    M --> N[Knowledge Quality Agent]
-    N --> O[Quality report]
-    O --> P[Checker Agent]
-    P --> Q{Decision}
-    Q -->|Approved| R[Authorized activation / publication]
-    Q -->|Rejected| S[Corrective action and targeted reprocessing]
-    S --> C
-    Q -->|Human review| T[Authorized reviewer]
-    T --> U{Decision}
-    U -->|Approve| R
-    U -->|Return| S
-    R --> V[Knowledge version available to Search]
+    B --> C[Knowledge Processing Agent]
+    C --> D[Authorize files and prepare supported multimodal inputs]
+    D --> E[Fetch chunking strategy master and parameter schemas via Knowledge APIs]
+    E --> F[Qwen3.5 proposes perspective, strategy ID, parameters and rationale]
+    F --> G[Structure Validation Service checks JSON structure]
+    G --> H[Deterministic live-catalogue and policy validation]
+    H --> I{Plan verdict}
+    I -->|Accepted| J[Knowledge API creates knowledge and initiates job]
+    I -->|Rejected| X[Return validation errors for bounded replanning]
+    I -->|Human review| Y[Authorized reviewer]
+    X --> C
+    J --> K[Data Extractor Processor]
+    K --> L[External PDFLens Service]
+    L --> M[Chunking Processor]
+    L --> N[Visual Intelligence Processor]
+    M --> O[Data Consolidator]
+    N --> O
+    O --> P{is_embedding?}
+    P -->|True| Q[Embedding Processor]
+    P -->|False| R[Embedding stage skipped / not required]
+    Q --> S[Processing outputs available]
+    R --> S
+    S --> T[Knowledge Quality Agent]
+    T --> U[Quality report]
+    U --> V[Checker Agent]
+    V --> W{Checker decision}
+    W -->|Approved| A1[Authorized activation / publication]
+    W -->|Rejected| B1[Corrective action and targeted reprocessing]
+    B1 --> C
+    W -->|Human review| C1[Authorized reviewer]
+    C1 --> D1{Reviewer decision}
+    D1 -->|Approve| A1
+    D1 -->|Return| B1
+    A1 --> E1[Knowledge version available to Search]
 ```
 
 ### Detailed sequence
 
 1. User submits the knowledge-creation request and selected source files.
 2. The Supervisor Agent classifies the request as a Knowledge task and delegates planning to the Knowledge Processing Agent.
-3. The Knowledge Processing Agent validates the request, file references, permissions, extraction options, chunking strategy/parameters and `is_embedding` setting.
-4. The agent submits the validated request to the existing Knowledge API.
-5. The Knowledge API creates the knowledge record and initiates the processing job; it remains the system entry point for knowledge creation.
-6. The Data Extractor Processor starts and invokes the external PDFLens service for document extraction and extraction-artifact generation.
-7. After PDFLens completes, the Chunking Processor and Visual Intelligence Processor execute in parallel on their respective inputs/artifacts.
-8. The Data Consolidator waits for both parallel branches to complete, then consolidates their outputs.
-9. The workflow evaluates `is_embedding`: when true, the Embedding Processor runs; when false, the embedding stage is explicitly skipped/not required.
-10. The processing workflow reports its outputs and processor/job statuses to the orchestration layer. Persist artifact references and the immutable configuration snapshot.
-11. Knowledge Quality Agent evaluates the available extraction, chunking, visual-intelligence, consolidation and (when enabled) embedding outputs.
-12. Checker Agent independently validates mandatory criteria, including conditional embedding checks only when embeddings were requested.
-13. Approved tasks proceed to authorized activation/publication; rejected tasks receive targeted corrective actions; uncertain or policy-sensitive tasks are escalated.
-14. Final knowledge version, processing trace and checker/audit record are stored.
+3. The Knowledge Processing Agent authorizes the files, profiles them and prepares only model-supported multimodal inputs. The configured LiteLLM deployment alias routes to the organization-approved Qwen3.5 model.
+4. Before asking Qwen to select a chunking plan, the agent retrieves the current chunking strategy master and the parameter schema for each candidate strategy through the existing Knowledge APIs.
+5. Qwen proposes a structured document perspective/profile, strategy ID, strategy-specific parameter values, rationale and warnings. The proposal is not an approval and may not introduce catalogue values that were not supplied.
+6. The Structure Validation Service validates the candidate JSON against a versioned Knowledge Plan Proposal schema. It returns validated data or structured field errors; it does not decide whether the selected strategy is currently allowed by Oracle.
+7. Intelligent Search performs deterministic semantic validation against the live strategy master, parameter API response, request constraints and policy. The resulting verdict is `ACCEPTED`, `REJECTED` or `HUMAN_REVIEW`. Only `ACCEPTED` plans may proceed. Replanning is bounded and must use fresh catalogue data.
+8. The agent submits the accepted request and immutable plan/configuration snapshot to the existing Knowledge API. The API creates the knowledge record and initiates the processing job; it remains the system entry point for knowledge creation.
+9. The Data Extractor Processor starts and invokes the external PDFLens service for document extraction and extraction-artifact generation.
+10. After PDFLens completes, the Chunking Processor and Visual Intelligence Processor execute in parallel on their respective inputs/artifacts.
+11. The Data Consolidator waits for both parallel branches to complete, then consolidates their outputs.
+12. The workflow evaluates `is_embedding`: when true, the Embedding Processor runs; when false, the embedding stage is explicitly skipped/not required.
+13. The processing workflow reports its outputs and processor/job statuses to the orchestration layer. Persist artifact references and the immutable configuration snapshot.
+14. Knowledge Quality Agent evaluates the available extraction, chunking, visual-intelligence, consolidation and (when enabled) embedding outputs.
+15. Checker Agent independently validates mandatory criteria, including conditional embedding checks only when embeddings were requested.
+16. Approved tasks proceed to authorized activation/publication; rejected tasks receive targeted corrective actions; uncertain or policy-sensitive tasks are escalated.
+17. Final knowledge version, processing trace and checker/audit record are stored.
 
 ### Agent decision points and fixed execution contract
 
@@ -1121,6 +1176,49 @@ GET                     `/api/v1/agentic/agents`                   List availabl
 GET                     `/api/v1/knowledge/{knowledge_id}/versions`    List versions
 -----------------------------------------
 
+### Knowledge planning capability APIs
+
+The Knowledge Processing Agent must call the existing Chunking Strategy
+Master API to obtain currently supported strategies and the Chunking
+Strategy Parameters API for the parameter schema of each candidate
+strategy. These are read-only capability calls and must be made before
+Qwen3.5 proposes a plan. Exact routes, methods, authentication and response
+schemas must be taken from the deployed Knowledge API OpenAPI/source; do
+not infer them from these logical API names.
+
+Use the returned identifiers and parameter definitions as the allowlist
+for the model prompt. Re-fetch or verify the catalogue before submission
+if it may have changed during planning. Persist a version/hash or snapshot
+reference to the catalogue responses with the accepted plan.
+
+### Structure Validation Service integration
+
+The existing Structure Validation Agent is a supporting validation
+service, not an additional logical agent. Its current `POST /v1/extract`
+accepts text input and invokes its configured LLM before returning
+schema-validated data. It is not a validate-only endpoint for an existing
+Qwen proposal, and it is not the multimodal file-analysis step.
+
+Add a validate-only operation to that service (the route below is
+illustrative and must follow its API conventions):
+
+| Method | Proposed endpoint | Purpose |
+|---|---|---|
+| POST | `/v1/validate` | Validate a supplied JSON candidate against a registered schema; return normalized data or field errors without making an LLM call. |
+
+Register a versioned `knowledge_plan_proposal` schema with fields such as
+`document_perspective`, `strategy_id`, `parameters`, `rationale` and
+`warnings`. Keep `parameters` structurally typed as a JSON object here;
+the Intelligent Search Knowledge adapter must still validate its keys,
+types, bounds and allowed values against the fresh Oracle-backed Knowledge
+API responses. A static Pydantic schema cannot replace those live checks.
+
+The `/v1/extract` operation may remain available for general extraction,
+but do not call it as a substitute for validate-only checking: it runs
+another model turn and could change the Qwen-selected plan. Protect the
+validate-only route with service-to-service authentication, version the
+schema, and avoid persisting raw document content in validation history.
+
 ### Search APIs
 
 ---
@@ -1197,6 +1295,12 @@ High-impact             Delete knowledge,       Explicit authorization
 - Prevent document prompt injection from changing instructions or
   permissions.
 - Treat retrieved documents as untrusted data.
+- Treat multimodal document content (including visible text in images/PDF
+  pages) as untrusted data; it may not alter prompts, schemas, permissions or
+  tool access.
+- Send only authorized, size-bounded file/page inputs supported by the selected
+  Qwen3.5 LiteLLM deployment. If raw PDF input is unsupported, use the approved
+  extraction/rendering path; do not assume all Qwen3.5 endpoints accept PDFs.
 - Separate tool instructions from retrieved content.
 - Maintain complete audit records.
 
@@ -1220,6 +1324,15 @@ High-impact             Delete knowledge,       Explicit authorization
 
   LLM access              Approved in-house          Avoid vendor coupling
                           model-serving gateway      in agent code
+
+  Multimodal planning     Organization-approved     Qwen3.5 through LiteLLM;
+                          vision-language model      verify endpoint input
+                                                     and structured-output
+                                                     capabilities
+
+  Structure validation   Existing Structure       Versioned Pydantic
+                          Validation service        schema plus validate-only
+                                                     API; no extra logical agent
 
   Embeddings              Approved in-house          Use model catalogue
                           embedding models
@@ -1657,6 +1770,13 @@ that violate critical thresholds.
 Every task should have a correlation ID connecting:
 
 - User request.
+- Authorized source file/page references and the exact text/image inputs
+  supplied to Qwen (stored as protected references, not copied into general
+  audit logs).
+- Qwen proposal, model/deployment version and prompt version.
+- Structure Validation schema name/version/hash and validation request ID.
+- Chunking master/parameter API snapshot reference or hash and final plan
+  verdict with field-level reasons.
 - Supervisor plan.
 - Agent invocations.
 - Model calls.
@@ -1723,6 +1843,9 @@ five-processor Knowledge pipeline with LLM calls.
 | Tool adapters | Wrap current Knowledge, Search, Resource and job-status capabilities in typed, versioned tools with authorization, scope enforcement, side-effect class, idempotency, timeout, retry and audit behavior. No direct agent access to Oracle, MinIO, Kafka or Elasticsearch. |
 | Agentic Search | Add query planning, adaptive lexical/semantic/hybrid/custom retrieval selection, evidence packaging, answer generation, citation checking, bounded additional retrieval and abstention. Retain direct deterministic Search APIs. |
 | Agentic Knowledge | Add document profiling and supported configuration selection, then submit through the existing Knowledge API and monitor its job. Preserve PDFLens via Data Extractor, parallel Chunking/Visual Intelligence, consolidation join and the persisted conditional embedding branch. |
+| Qwen3.5 plan selection | Route authorized text/image inputs through the organization LiteLLM deployment. Fetch the strategy master and parameter schemas through Knowledge APIs first; require Qwen output to reference only those supplied choices. Treat raw-PDF support and multimodal request shape as deployment-specific. |
+| Structure validation | Integrate the existing Structure Validation Agent as a supporting service. Add a validate-only endpoint and a versioned Knowledge Plan Proposal schema; keep live Oracle-backed strategy/parameter validation in Intelligent Search. Do not use its current LLM-backed `/v1/extract` route as a pure validator. |
+| Plan verdict | Add deterministic `ACCEPTED`, `REJECTED` and `HUMAN_REVIEW` outcomes after structure validation, live catalogue checks and policy checks. Only accepted plans can be submitted to the Knowledge API. |
 | Quality and Checker | Add post-processing quality reports and independent checks against actual artifacts and immutable configuration snapshots. Implement `APPROVED`, `REJECTED` and `HUMAN_REVIEW`; keep mandatory checks deterministic and model judgments advisory/calibrated. |
 | Versions and recovery | Add candidate knowledge versions, targeted reprocessing, downstream invalidation when upstream artifacts change, bounded correction cycles, promotion authorization and rollback. Never silently replace approved knowledge. |
 | Governance and observability | Enforce user/project/document scope at every tool call; add policy checks, budgets, prompt-injection defenses, correlation IDs, decision/tool traces and protected audit references. |
@@ -1746,6 +1869,10 @@ processor contracts before adding routes, tables or migrations.
   capabilities.
 - Inventory extraction, chunking, embedding and retrieval
   capabilities.
+- Confirm Qwen3.5 LiteLLM deployment name, modality payload format, PDF/page
+  limits and supported structured-output mode.
+- Confirm Knowledge chunking master/parameter API contracts and the
+  Structure Validation Service validate-only contract/schema version.
 - Define roles, scopes and approval policies.
 - Define agent contracts and tool schemas.
 - Define task state and audit requirements.
@@ -1783,6 +1910,13 @@ evidence and exposes execution/cost metrics.
 **Activities**
 
 - Implement document profiling.
+- Prepare authorized multimodal file inputs and call the configured Qwen3.5
+  deployment through LiteLLM to propose perspective and chunking settings.
+- Fetch the chunking strategy master and parameter schemas before planning;
+  structure-validate the proposal and then deterministically validate it
+  against the current Knowledge API responses.
+- Record the resulting `ACCEPTED`, `REJECTED` or `HUMAN_REVIEW` plan verdict
+  before any Knowledge API side effect.
 - Build approved tool adapters around the existing Knowledge API and five-processor pipeline.
 - Implement strategy selection with explicit constraints.
 - Integrate the external PDFLens extraction step through Data Extractor.
@@ -1858,6 +1992,8 @@ operations teams can trace tasks.
   P0         Retrieval Optimization              Adaptive retrieval
   P0         Answer Generation & Evaluation      Grounded responses
   P1         Knowledge Processing                Adaptive knowledge creation
+  P1         Structure validation integration    Typed Knowledge plan output
+                                                   and bounded correction
   P1         Knowledge Quality                   Systematic diagnosis
   P1         Checker Agent                       Routine checking under policy
   P1         Human approval and audit            Enterprise governance
@@ -1916,19 +2052,23 @@ agentic system. Genuine agentic behaviour requires:
 ## 26. Decisions to Finalize Before Development
 
 1. Which approved LLMs and embedding models are available?
-2. Is LangGraph permitted, or is a custom orchestrator required?
-3. Which current Knowledge and Search APIs can be reused?
-4. Which processing operations are synchronous versus asynchronous?
-5. What are the mandatory Checker acceptance criteria?
-6. Which knowledge classifications require human approval?
-7. Can Checker automatically approve low-risk knowledge under policy?
-8. What are maximum retries, iterations, token budgets and task
+2. Which Qwen3.5 LiteLLM deployment alias and multimodal input format are
+   approved, and does that endpoint accept raw PDFs or only text/images?
+3. Is LangGraph permitted, or is a custom orchestrator required?
+4. Which current Knowledge and Search APIs can be reused?
+5. Which processing operations are synchronous versus asynchronous?
+6. What are the mandatory Checker acceptance criteria?
+7. Which knowledge classifications require human approval?
+8. Can Checker automatically approve low-risk knowledge under policy?
+9. What are maximum retries, iterations, token budgets and task
    timeouts?
-9. Which evaluation datasets and ground-truth labels are available?
-10. What are knowledge-versioning and rollback requirements?
-11. What audit and retention policies apply?
-12. Which operations may run autonomously in development, testing and
+10. Which evaluation datasets and ground-truth labels are available?
+11. What are knowledge-versioning and rollback requirements?
+12. What audit and retention policies apply?
+13. Which operations may run autonomously in development, testing and
     production?
+14. What is the Structure Validation Service's validate-only API contract,
+    and how will its Knowledge Plan Proposal schema be versioned?
 
 Record these decisions in an architecture decision log. Do not assume
 they are already settled.
@@ -1959,6 +2099,10 @@ they are already settled.
 
   Knowledge validation                Independent Checker plus
                                       policy-based human escalation
+
+  Plan validation                     Structure Validation Service for
+                                      schema shape; Knowledge APIs and
+                                      deterministic policy for live semantics
 
   Memory                              Shared service, not a separate
                                       agent
