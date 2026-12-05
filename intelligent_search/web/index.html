@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Intelligent Search · Create knowledge</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17231f;
+      --muted: #66736d;
+      --line: #e5eae6;
+      --paper: #ffffff;
+      --canvas: #f5f7f5;
+      --green: #176b55;
+      --green-dark: #105541;
+      --green-soft: #e8f4ee;
+      --mint: #cce8d9;
+      --amber: #9b6815;
+      --amber-soft: #fff6df;
+      --red: #a53b38;
+      --shadow: 0 14px 38px rgba(23, 48, 37, .07);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: var(--ink);
+      background: var(--canvas);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; background: var(--canvas); }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    .app-shell { min-height: 100vh; display: grid; grid-template-columns: 238px minmax(0, 1fr); }
+    .sidebar { background: #15372f; color: #eef7f1; padding: 24px 16px; display: flex; flex-direction: column; gap: 30px; }
+    .brand { display: flex; align-items: center; gap: 11px; padding: 0 8px; font-size: 15px; font-weight: 700; letter-spacing: -.02em; }
+    .brand-mark { width: 31px; height: 31px; display: grid; place-items: center; border-radius: 10px; color: #15372f; background: #cce8d9; font-size: 17px; }
+    .workspace-label { color: #a8c5b7; padding: 0 10px; margin: 0 0 8px; font-size: 10px; text-transform: uppercase; letter-spacing: .12em; font-weight: 700; }
+    .nav-list { display: grid; gap: 5px; }
+    .nav-item { display: flex; align-items: center; gap: 11px; min-height: 42px; padding: 0 11px; color: #c3d8ce; border-radius: 9px; font-size: 13px; text-decoration: none; }
+    .nav-item.active { color: #fff; background: rgba(255,255,255,.12); }
+    .nav-icon { width: 18px; text-align: center; opacity: .9; }
+    .sidebar-bottom { margin-top: auto; border-top: 1px solid rgba(255,255,255,.15); padding: 17px 9px 0; color: #b9cec4; font-size: 11px; line-height: 1.55; }
+    .profile { display: flex; align-items: center; gap: 9px; margin-top: 16px; color: #f2f7f4; font-weight: 600; }
+    .avatar { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: #cce8d9; color: #15372f; font-size: 11px; }
+    main { min-width: 0; }
+    .topbar { height: 68px; display: flex; justify-content: space-between; align-items: center; padding: 0 clamp(18px, 4vw, 54px); background: var(--paper); border-bottom: 1px solid var(--line); }
+    .crumb { color: var(--muted); font-size: 12px; }
+    .crumb strong { color: var(--ink); font-weight: 600; }
+    .demo-tag { padding: 7px 10px; background: var(--amber-soft); color: var(--amber); border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .content { width: min(1040px, 100%); margin: 0 auto; padding: 34px clamp(18px, 4vw, 54px) 48px; }
+    .page-heading { display: flex; justify-content: space-between; gap: 20px; align-items: end; margin-bottom: 25px; }
+    h1 { margin: 0; font-size: clamp(24px, 3vw, 31px); line-height: 1.16; letter-spacing: -.04em; }
+    .subtitle { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+    .stepper { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 0 25px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+    .step-tab { min-width: 0; display: flex; align-items: center; gap: 10px; padding: 14px 15px; color: #87928c; border: 0; border-right: 1px solid var(--line); text-align: left; background: transparent; }
+    .step-tab:last-child { border-right: 0; }
+    .step-tab[aria-current="step"] { color: var(--green-dark); background: #f3faf6; }
+    .step-number { width: 27px; height: 27px; display: grid; place-items: center; flex: 0 0 auto; border: 1px solid #cfd8d2; border-radius: 50%; font-size: 11px; font-weight: 700; }
+    .step-tab[aria-current="step"] .step-number { color: white; border-color: var(--green); background: var(--green); }
+    .step-tab.done .step-number { color: var(--green-dark); background: var(--green-soft); border-color: var(--mint); }
+    .step-copy { min-width: 0; }
+    .step-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 700; }
+    .step-caption { display: block; margin-top: 2px; font-size: 10px; color: var(--muted); }
+    .workbench { background: var(--paper); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
+    .panel { padding: clamp(20px, 3vw, 32px); }
+    .panel[hidden] { display: none; }
+    .panel-heading { display: flex; align-items: start; gap: 14px; margin-bottom: 24px; }
+    .panel-icon { flex: 0 0 auto; width: 38px; height: 38px; display: grid; place-items: center; color: var(--green); background: var(--green-soft); border-radius: 12px; font-size: 17px; }
+    h2 { margin: 0; font-size: 18px; letter-spacing: -.025em; }
+    .panel-heading p { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .dropzone { display: grid; justify-items: center; text-align: center; padding: 31px 18px; border: 1px dashed #aebfb5; border-radius: 13px; background: #fbfdfb; transition: background .16s, border-color .16s; }
+    .dropzone.dragover { border-color: var(--green); background: #eff8f2; }
+    .upload-icon { width: 43px; height: 43px; display: grid; place-items: center; margin-bottom: 12px; border-radius: 14px; color: var(--green); background: var(--green-soft); font-size: 19px; }
+    .drop-title { font-size: 13px; font-weight: 700; }
+    .drop-copy { margin: 6px 0 15px; color: var(--muted); font-size: 11px; }
+    .file-input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; clip-path: inset(50%); }
+    .file-list { display: grid; gap: 10px; margin-top: 15px; }
+    .file-row { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(150px,.8fr) auto; align-items: center; gap: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 11px; }
+    .file-main { min-width: 0; display: flex; align-items: center; gap: 10px; }
+    .file-type { width: 35px; height: 39px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 7px; color: #a53b38; background: #fff0ed; font-size: 9px; font-weight: 800; }
+    .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
+    .file-size { margin-top: 4px; color: var(--muted); font-size: 10px; }
+    .range-wrap { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 10px; }
+    .range-wrap input { width: 58px; height: 34px; padding: 0 7px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); background: #fff; font-size: 12px; }
+    .remove-file { width: 34px; height: 34px; border: 0; border-radius: 8px; background: transparent; color: #75817b; font-size: 18px; }
+    .remove-file:hover { background: #f2f5f3; color: var(--red); }
+    .field { display: grid; gap: 7px; margin-bottom: 19px; }
+    .field label, .field-label { color: #34433b; font-size: 11px; font-weight: 700; }
+    .field input[type="text"], .field select { width: 100%; height: 42px; padding: 0 12px; border: 1px solid #dbe2dd; border-radius: 8px; color: var(--ink); background: white; font-size: 12px; outline-color: var(--green); }
+    .field textarea { width: 100%; min-height: 78px; padding: 11px 12px; border: 1px solid #dbe2dd; border-radius: 8px; color: var(--ink); background: white; font: inherit; font-size: 12px; resize: vertical; }
+    .hint { color: var(--muted); font-size: 10px; line-height: 1.45; }
+    .option-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin: 11px 0 22px; }
+    .option { display: flex; align-items: center; gap: 9px; min-height: 43px; padding: 0 11px; border: 1px solid var(--line); border-radius: 8px; color: #35443c; font-size: 11px; }
+    .option input { accent-color: var(--green); }
+    .settings-divider { height: 1px; margin: 19px 0; background: var(--line); }
+    .embedding-row { display: flex; justify-content: space-between; align-items: center; gap: 15px; }
+    .embedding-copy strong { display: block; font-size: 12px; }
+    .embedding-copy span { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }
+    .switch { position: relative; width: 42px; height: 24px; flex: 0 0 auto; }
+    .switch input { position: absolute; opacity: 0; }
+    .switch-track { display: block; width: 42px; height: 24px; border-radius: 999px; background: #cbd4ce; transition: background .16s; }
+    .switch-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: white; transition: transform .16s; box-shadow: 0 1px 3px #0002; }
+    .switch input:checked + .switch-track { background: var(--green); }
+    .switch input:checked + .switch-track::after { transform: translateX(18px); }
+    .switch input:focus-visible + .switch-track { outline: 3px solid #91c6a9; outline-offset: 2px; }
+    .model-select { margin-top: 17px; max-width: 440px; }
+    .agent-layout { display: grid; grid-template-columns: minmax(0,1.1fr) minmax(270px,.9fr); gap: 25px; }
+    .agent-intro { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 11px; background: #f2f8f4; }
+    .agent-avatar { width: 40px; height: 40px; display: grid; place-items: center; flex: 0 0 auto; color: #fff; background: var(--green); border-radius: 12px; font-size: 18px; }
+    .agent-intro strong { display: block; font-size: 12px; }
+    .agent-intro span { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }
+    .timeline { display: grid; gap: 0; margin: 20px 0 18px; }
+    .timeline-item { position: relative; display: grid; grid-template-columns: 25px minmax(0,1fr); gap: 10px; min-height: 54px; }
+    .timeline-item:not(:last-child)::after { content: ""; position: absolute; top: 24px; bottom: -1px; left: 11px; width: 1px; background: var(--line); }
+    .timeline-dot { position: relative; z-index: 1; width: 23px; height: 23px; display: grid; place-items: center; border: 1px solid #d5ddd7; border-radius: 50%; color: #8b9790; background: #fff; font-size: 10px; }
+    .timeline-item.complete .timeline-dot { border-color: #b7d9c4; color: var(--green); background: var(--green-soft); }
+    .timeline-item.active .timeline-dot { border-color: var(--green); color: #fff; background: var(--green); }
+    .timeline-text strong { display: block; padding-top: 3px; font-size: 11px; font-weight: 650; }
+    .timeline-text span { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; line-height: 1.45; }
+    .catalogue-note { padding: 12px; border-radius: 9px; background: #f8f9f8; color: var(--muted); font-size: 10px; line-height: 1.5; }
+    .catalogue-note strong { color: #34433b; }
+    .proposal-preview { min-height: 100%; padding: 18px; border: 1px solid var(--line); border-radius: 12px; }
+    .proposal-preview h3 { margin: 0; font-size: 12px; }
+    .placeholder-state { display: grid; justify-items: center; align-content: center; min-height: 245px; text-align: center; color: var(--muted); }
+    .placeholder-state .spark { color: #99b4a4; font-size: 23px; }
+    .placeholder-state p { max-width: 225px; margin: 11px 0 0; font-size: 11px; line-height: 1.55; }
+    .proposal-content { margin-top: 18px; }
+    .proposal-label { margin-bottom: 7px; color: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; }
+    .perspective { margin: 0 0 18px; color: #36463e; font-size: 12px; line-height: 1.6; }
+    .strategy-name { font-size: 16px; font-weight: 700; letter-spacing: -.025em; }
+    .param-list { display: grid; gap: 7px; margin: 11px 0 17px; }
+    .param-row { display: flex; justify-content: space-between; gap: 10px; padding: 9px 10px; background: #f7f9f7; border-radius: 7px; font-size: 10px; }
+    .param-row span:first-child { color: var(--muted); }
+    .param-row code { color: #2f4037; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; text-align: right; }
+    .verdict { display: flex; align-items: start; gap: 9px; padding: 12px; border: 1px solid #d5eadc; border-radius: 9px; background: #f2faf5; }
+    .verdict-symbol { color: var(--green); font-weight: 800; }
+    .verdict strong { display: block; color: var(--green-dark); font-size: 11px; }
+    .verdict span { display: block; margin-top: 4px; color: #5f7267; font-size: 10px; line-height: 1.45; }
+    .validation-list { display: grid; gap: 9px; margin-top: 14px; }
+    .validation-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #55645b; font-size: 10px; }
+    .pass { color: var(--green); font-weight: 700; }
+    .callout { margin-top: 17px; padding: 11px 12px; border-left: 3px solid #d4a548; border-radius: 6px; background: var(--amber-soft); color: #795619; font-size: 10px; line-height: 1.5; }
+    .footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 17px clamp(20px, 3vw, 32px); border-top: 1px solid var(--line); background: #fcfdfc; }
+    .footer-note { color: var(--muted); font-size: 10px; }
+    .actions { display: flex; gap: 8px; }
+    .button { min-height: 38px; padding: 0 14px; border: 1px solid #d6dfd9; border-radius: 8px; color: #3c4b42; background: #fff; font-size: 11px; font-weight: 650; }
+    .button:hover { background: #f5f8f6; }
+    .button.primary { border-color: var(--green); color: #fff; background: var(--green); }
+    .button.primary:hover { background: var(--green-dark); }
+    .button:disabled { cursor: not-allowed; opacity: .5; }
+    .toast { position: fixed; right: 20px; bottom: 20px; max-width: min(380px, calc(100vw - 40px)); padding: 13px 16px; border-radius: 9px; color: #fff; background: #213b30; box-shadow: var(--shadow); font-size: 11px; opacity: 0; transform: translateY(8px); pointer-events: none; transition: .18s; }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    @media (max-width: 820px) {
+      .app-shell { grid-template-columns: 68px minmax(0,1fr); }
+      .sidebar { padding: 20px 10px; align-items: center; }
+      .brand { padding: 0; }
+      .brand-name, .workspace-label, .nav-text, .sidebar-bottom { display: none; }
+      .nav-item { justify-content: center; width: 44px; padding: 0; }
+      .nav-icon { width: auto; }
+      .agent-layout { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 620px) {
+      .topbar { height: 58px; }
+      .page-heading { align-items: start; flex-direction: column; }
+      .stepper { grid-template-columns: repeat(4, minmax(0,1fr)); }
+      .step-tab { justify-content: center; padding: 10px 4px; }
+      .step-copy { display: none; }
+      .step-number { width: 28px; height: 28px; }
+      .file-row { grid-template-columns: minmax(0,1fr) auto; gap: 10px; }
+      .range-wrap { grid-column: 1 / -1; grid-row: 2; }
+      .remove-file { grid-column: 2; grid-row: 1; }
+      .option-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+      .footer { align-items: start; flex-direction: column; }
+      .actions { width: 100%; justify-content: end; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Application navigation">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">⌕</span><span class="brand-name">Intelligent Search</span></div>
+      <div>
+        <p class="workspace-label">Workspace</p>
+        <nav class="nav-list">
+          <a class="nav-item active" href="#create" aria-current="page"><span class="nav-icon" aria-hidden="true">▦</span><span class="nav-text">Create knowledge</span></a>
+          <a class="nav-item" href="#knowledge" data-inert><span class="nav-icon" aria-hidden="true">◫</span><span class="nav-text">Knowledge</span></a>
+          <a class="nav-item" href="#search" data-inert><span class="nav-icon" aria-hidden="true">⌕</span><span class="nav-text">Search</span></a>
+        </nav>
+      </div>
+      <div class="sidebar-bottom">
+        Knowledge setup with agent-assisted planning.
+        <div class="profile"><span class="avatar">IS</span><span>Intelligent Search</span></div>
+      </div>
+    </aside>
+
+    <main id="create">
+      <header class="topbar">
+        <div class="crumb">Knowledge <span aria-hidden="true">/</span> <strong>Create new</strong></div>
+        <span class="demo-tag" id="connection-status">Checking local backend…</span>
+      </header>
+      <div class="content">
+        <div class="page-heading">
+          <div>
+            <h1>Create new knowledge</h1>
+            <p class="subtitle">The Knowledge Processing Agent proposes a plan; you review it before processing.</p>
+          </div>
+        </div>
+
+        <nav class="stepper" aria-label="Knowledge creation steps">
+          <button class="step-tab" type="button" data-step="0" aria-current="step"><span class="step-number">1</span><span class="step-copy"><span class="step-title">Source files</span><span class="step-caption">Upload &amp; page range</span></span></button>
+          <button class="step-tab" type="button" data-step="1"><span class="step-number">2</span><span class="step-copy"><span class="step-title">Knowledge setup</span><span class="step-caption">Options &amp; embeddings</span></span></button>
+          <button class="step-tab" type="button" data-step="2"><span class="step-number">3</span><span class="step-copy"><span class="step-title">Agent plan</span><span class="step-caption">Qwen proposal</span></span></button>
+          <button class="step-tab" type="button" data-step="3"><span class="step-number">4</span><span class="step-copy"><span class="step-title">Review</span><span class="step-caption">Validation verdict</span></span></button>
+        </nav>
+
+        <section class="workbench" aria-label="Knowledge creation form">
+          <section class="panel" data-panel="0" aria-labelledby="source-title">
+            <div class="panel-heading">
+              <div class="panel-icon" aria-hidden="true">＋</div>
+              <div><h2 id="source-title">Add source files</h2><p>Upload PDF files and choose the pages the agent should consider.</p></div>
+            </div>
+            <div class="dropzone" id="dropzone">
+              <div class="upload-icon" aria-hidden="true">↑</div>
+              <div class="drop-title">Drag and drop PDF files here</div>
+              <p class="drop-copy">PDFs are sent to the local planning backend when you generate a plan.</p>
+              <label class="button" for="file-picker">Browse files</label>
+              <input class="file-input" id="file-picker" type="file" accept="application/pdf,.pdf" multiple aria-label="Choose PDF files">
+            </div>
+            <div class="file-list" id="file-list" aria-live="polite"></div>
+            <p class="hint" id="file-hint">No files selected yet. Add at least one PDF to continue.</p>
+          </section>
+
+          <section class="panel" data-panel="1" aria-labelledby="setup-title" hidden>
+            <div class="panel-heading">
+              <div class="panel-icon" aria-hidden="true">⚙</div>
+              <div><h2 id="setup-title">Knowledge settings</h2><p>Set the knowledge name and processing options. The agent will use these as constraints.</p></div>
+            </div>
+            <div class="field">
+              <label for="knowledge-name">Knowledge name</label>
+              <input id="knowledge-name" type="text" placeholder="e.g. RBI Master Directions 2026" autocomplete="off">
+              <span class="hint">Use a name your team can identify later.</span>
+            </div>
+            <div class="field">
+              <label for="planning-objective">What should the agent focus on?</label>
+              <textarea id="planning-objective" placeholder="For example: identify the document's purpose and recommend chunking that preserves section context."></textarea>
+              <span class="hint">This is sent to Qwen with the selected PDF pages.</span>
+            </div>
+            <div class="field-label">Extraction options</div>
+            <div class="option-grid" id="extraction-options" role="group" aria-label="Extraction options"><span class="hint">Loading configured extraction options…</span></div>
+            <div class="settings-divider"></div>
+            <div class="embedding-row">
+              <div class="embedding-copy"><strong>Generate embeddings</strong><span>Turn on semantic retrieval for this knowledge.</span></div>
+              <label class="switch" aria-label="Generate embeddings"><input id="embedding-toggle" type="checkbox"><span class="switch-track"></span></label>
+            </div>
+            <div class="field model-select" id="model-field" hidden>
+              <label for="embedding-model">Embedding model</label>
+              <select id="embedding-model">
+                <option value="">Select a configured embedding model</option>
+              </select>
+              <span class="hint">Options come from the backend configuration.</span>
+            </div>
+          </section>
+
+          <section class="panel" data-panel="2" aria-labelledby="agent-title" hidden>
+            <div class="panel-heading">
+              <div class="panel-icon" aria-hidden="true">✦</div>
+              <div><h2 id="agent-title">Agent-assisted processing plan</h2><p>Generate a plan using the live strategy catalogue and Qwen through LiteLLM.</p></div>
+            </div>
+            <div class="agent-layout">
+              <div>
+                <div class="agent-intro"><span class="agent-avatar" aria-hidden="true">✦</span><div><strong>Knowledge Processing Agent</strong><span>Qwen3.5 via LiteLLM · planning only</span></div></div>
+                <div class="timeline" id="agent-timeline" aria-live="polite">
+                  <div class="timeline-item"><span class="timeline-dot">1</span><div class="timeline-text"><strong>Check source access</strong><span>Verifies the uploaded PDFs in this local session.</span></div></div>
+                  <div class="timeline-item"><span class="timeline-dot">2</span><div class="timeline-text"><strong>Prepare document context</strong><span>Renders selected PDF pages for multimodal model input.</span></div></div>
+                  <div class="timeline-item"><span class="timeline-dot">3</span><div class="timeline-text"><strong>Load chunking catalogue</strong><span>Reads the live strategy master and parameter APIs.</span></div></div>
+                  <div class="timeline-item"><span class="timeline-dot">4</span><div class="timeline-text"><strong>Ask Qwen for a proposal</strong><span>Produces the perspective, strategy ID, parameters, and rationale.</span></div></div>
+                  <div class="timeline-item"><span class="timeline-dot">5</span><div class="timeline-text"><strong>Validate the proposal</strong><span>Checks the plan against the live catalogue and configured capabilities.</span></div></div>
+                </div>
+                <div class="catalogue-note"><strong>Chunking catalogue</strong><br>Not loaded<br><span>Loaded from the configured Knowledge API when this page opens.</span></div>
+              </div>
+              <div class="proposal-preview" aria-live="polite">
+                <h3>Agent proposal</h3>
+                <div class="placeholder-state" id="proposal-placeholder"><span class="spark" aria-hidden="true">✧</span><p>Add PDFs and generate a plan to see the live agent output.</p></div><div class="proposal-content" id="proposal-content" hidden></div>
+                <div class="validation-list">
+                  <div class="validation-row"><span>Agent plan validation</span><span id="plan-validation">Waiting</span></div>
+                  <div class="validation-row"><span>Live strategy catalogue</span><span id="catalogue-validation">Waiting</span></div>
+                  <div class="validation-row"><span>Plan verdict</span><span id="plan-verdict">Not available</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="callout">Planning only: this local UI does not create knowledge or start processing. Keep it bound to localhost; production use needs your organization’s authenticated upload and Knowledge API adapters.</div>
+          </section>
+
+          <section class="panel" data-panel="3" aria-labelledby="review-title" hidden>
+            <div class="panel-heading">
+              <div class="panel-icon" aria-hidden="true">✓</div>
+              <div><h2 id="review-title">Review the proposed plan</h2><p>This review stays empty until a real plan and validation result are returned.</p></div>
+            </div>
+            <div class="proposal-preview" aria-live="polite">
+              <h3>Plan review</h3>
+              <div class="validation-list">
+                <div id="review-plan"><p class="hint">Generate a plan to review the perspective, selected strategy, parameters, and validator verdict.</p></div>
+              </div>
+            </div>
+            <div class="callout">The displayed verdict is the Knowledge Processing Agent’s deterministic validation of Qwen’s proposal against the live strategy catalogue and configured capabilities.</div>
+          </section>
+
+          <footer class="footer">
+            <span class="footer-note" id="footer-note" aria-live="polite">Step 1 of 4 · Add source files</span>
+            <div class="actions">
+              <button class="button" id="back-button" type="button" hidden>Back</button>
+              <button class="button primary" id="next-button" type="button">Continue</button>
+            </div>
+          </footer>
+        </section>
+      </div>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      const files = [];
+      const steps = ["Source files", "Knowledge setup", "Agent plan", "Review"];
+      const panels = [...document.querySelectorAll("[data-panel]")];
+      const tabs = [...document.querySelectorAll(".step-tab")];
+      const filePicker = document.getElementById("file-picker");
+      const fileList = document.getElementById("file-list");
+      const fileHint = document.getElementById("file-hint");
+      const dropzone = document.getElementById("dropzone");
+      const nextButton = document.getElementById("next-button");
+      const backButton = document.getElementById("back-button");
+      const footerNote = document.getElementById("footer-note");
+      const toast = document.getElementById("toast");
+      let currentStep = 0, toastTimer, capabilities = null, lastPlan = null, busy = false;
+      function showToast(message) { toast.textContent=message; toast.classList.add("show"); clearTimeout(toastTimer); toastTimer=setTimeout(()=>toast.classList.remove("show"),3500); }
+      function addFiles(list) { for (const file of list) { if (!file.name.toLowerCase().endsWith(".pdf")) { showToast(`${file.name}: only PDF files are supported.`); continue; } if (!files.some(x=>x.name===file.name&&x.file.size===file.size)) files.push({name:file.name,file,from:1,to:1}); } renderFiles(); }
+      function formatSize(n) { return n<1048576?`${Math.max(1,Math.round(n/1024))} KB`:`${(n/1048576).toFixed(1)} MB`; }
+      function renderFiles() {
+        fileList.replaceChildren();
+        for (const f of files) { const row=document.createElement("div"); row.className="file-row"; const main=document.createElement("div"); main.className="file-main"; const type=document.createElement("span"); type.className="file-type"; type.textContent="PDF"; const detail=document.createElement("div"); detail.style.minWidth="0"; const name=document.createElement("div"); name.className="file-name"; name.textContent=f.name; const size=document.createElement("div"); size.className="file-size"; size.textContent=formatSize(f.file.size); detail.append(name,size); main.append(type,detail); const range=document.createElement("div"); range.className="range-wrap"; range.append(document.createTextNode("Pages")); for(const k of ["from","to"]){const input=document.createElement("input");input.type="number";input.min="1";input.value=f[k];input.setAttribute("aria-label",`${k} page for ${f.name}`);input.addEventListener("input",()=>f[k]=Math.max(1,Number(input.value)||1));range.append(input);if(k==="from")range.append(document.createTextNode("–"));} const rm=document.createElement("button");rm.type="button";rm.className="remove-file";rm.textContent="×";rm.setAttribute("aria-label",`Remove ${f.name}`);rm.onclick=()=>{files.splice(files.indexOf(f),1);renderFiles();};row.append(main,range,rm);fileList.append(row); }
+        fileHint.textContent=files.length?`${files.length} PDF${files.length===1?"":"s"} selected · up to 12 selected pages total per plan`:"No files selected yet. Add at least one PDF to continue.";
+        renderStep();
+      }
+      function renderCapabilities(data) {
+        capabilities=data;
+        const options=document.getElementById("extraction-options"); options.replaceChildren();
+        for(const value of data.extraction_options){const label=document.createElement("label");label.className="option";const input=document.createElement("input");input.type="checkbox";input.name="extract";input.value=value;input.checked=true;label.append(input,document.createTextNode(` ${value}`));options.append(label);}
+        const select=document.getElementById("embedding-model");select.replaceChildren(new Option("Select a configured embedding model",""));for(const model of data.embedding_models)select.add(new Option(model,model));
+        const strategies=data.strategies.map(x=>`${x.strategy_id}: ${x.strategy_name}`).join(" · ");document.querySelector(".catalogue-note").innerHTML="<strong>Live chunking catalogue</strong><br>Loaded from Knowledge API<br><span>"+escapeHtml(strategies)+"</span>";
+        document.getElementById("connection-status").textContent="Backend connected";
+      }
+      function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));}
+      async function loadCapabilities(){try{const r=await fetch("/api/capabilities");const d=await r.json();if(!r.ok)throw Error(d.detail||"Could not load live API capabilities.");renderCapabilities(d);}catch(e){document.getElementById("connection-status").textContent="Backend unavailable";showToast(e.message);}}
+      function canContinue(){if(currentStep===0)return files.length>0&&files.every(f=>f.from<=f.to);if(currentStep===1)return Boolean(document.getElementById("knowledge-name").value.trim()&&capabilities);if(currentStep===2)return Boolean(files.length&&capabilities&&!busy);return true;}
+      function renderStep(){panels.forEach((p,i)=>p.hidden=i!==currentStep);tabs.forEach((t,i)=>{t.toggleAttribute("aria-current",i===currentStep);if(i===currentStep)t.setAttribute("aria-current","step");else t.removeAttribute("aria-current");t.classList.toggle("done",i<currentStep);});backButton.hidden=currentStep===0;nextButton.textContent=currentStep<2?"Continue":currentStep===2?(busy?"Generating…":"Generate plan"):"Back to setup";nextButton.disabled=!canContinue();footerNote.textContent=`Step ${currentStep+1} of 4 · ${steps[currentStep]}`;}
+      function renderPlan(plan){lastPlan=plan;document.getElementById("proposal-placeholder").hidden=true;const box=document.getElementById("proposal-content");box.hidden=false;box.replaceChildren();const add=(label,value)=>{const l=document.createElement("div");l.className="proposal-label";l.textContent=label;const v=document.createElement("p");v.className="perspective";v.textContent=value;box.append(l,v);};add("Document perspective",plan.document_perspective);add("Chunking strategy",`${plan.strategy_name} (ID ${plan.strategy_id})`);const params=document.createElement("div");params.className="param-list";const entries=Object.entries(plan.chunking_parameters);if(!entries.length){const x=document.createElement("p");x.className="hint";x.textContent="No parameters were returned for this strategy.";params.append(x);}for(const [k,v] of entries){const row=document.createElement("div");row.className="param-row";const a=document.createElement("span");a.textContent=k;const b=document.createElement("code");b.textContent=JSON.stringify(v);row.append(a,b);params.append(row);}box.append(params);add("Agent rationale",plan.rationale);if(plan.warnings.length)add("Warnings",plan.warnings.join(" · "));document.getElementById("plan-validation").textContent="Passed";document.getElementById("plan-validation").className="pass";document.getElementById("catalogue-validation").textContent="Live API";document.getElementById("catalogue-validation").className="pass";document.getElementById("plan-verdict").textContent="Accepted for review";document.getElementById("review-plan").textContent=`${plan.document_perspective} Strategy: ${plan.strategy_name} (ID ${plan.strategy_id}). Parameters: ${JSON.stringify(plan.chunking_parameters)}. Verdict: ${plan.verdict}.`;}
+      async function generatePlan(){if(!capabilities){showToast("Live backend capabilities are not available.");return;}busy=true;renderStep();document.querySelectorAll(".timeline-item").forEach((x,i)=>x.classList.toggle(i===3?"active":"complete",true));const form=new FormData();form.set("knowledge_name",document.getElementById("knowledge-name").value.trim());form.set("objective",document.getElementById("planning-objective").value.trim()||"Analyze the documents and recommend their perspective, extraction options, chunking strategy, and parameters.");form.set("page_ranges",JSON.stringify(Object.fromEntries(files.map(f=>[f.name,[f.from,f.to]]))));form.set("extraction_options",JSON.stringify([...document.querySelectorAll('input[name="extract"]:checked')].map(x=>x.value)));const emb=document.getElementById("embedding-toggle").checked;form.set("is_embedding",String(emb));form.set("embedding_model_id",emb?document.getElementById("embedding-model").value:"");for(const f of files)form.append("files",f.file,f.name);try{const response=await fetch("/api/plan",{method:"POST",body:form});const data=await response.json();if(!response.ok)throw Error(data.detail||"Agent planning failed.");renderPlan(data);currentStep=3;showToast("Agent plan generated and validated.");}catch(e){showToast(e.message);}finally{busy=false;renderStep();}}
+      filePicker.addEventListener("change",e=>addFiles([...e.target.files]));for(const n of ["dragenter","dragover"])dropzone.addEventListener(n,e=>{e.preventDefault();dropzone.classList.add("dragover");});for(const n of ["dragleave","drop"])dropzone.addEventListener(n,e=>{e.preventDefault();dropzone.classList.remove("dragover");});dropzone.addEventListener("drop",e=>addFiles([...e.dataTransfer.files]));
+      document.getElementById("embedding-toggle").addEventListener("change",e=>{document.getElementById("model-field").hidden=!e.target.checked;renderStep();});document.getElementById("knowledge-name").addEventListener("input",renderStep);
+      tabs.forEach(t=>t.addEventListener("click",()=>{const target=Number(t.dataset.step);if(target<=currentStep+1){currentStep=target;renderStep();}}));backButton.addEventListener("click",()=>{currentStep=Math.max(0,currentStep-1);renderStep();});nextButton.addEventListener("click",async()=>{if(currentStep===0){if(files.some(f=>f.from>f.to)){showToast("Each range must start at or before its last page.");return;}currentStep=1;}else if(currentStep===1){if(document.getElementById("embedding-toggle").checked&&!document.getElementById("embedding-model").value){showToast("Select a configured embedding model, or turn embeddings off.");return;}currentStep=2;}else if(currentStep===2){await generatePlan();return;}else{currentStep=1;}renderStep();});
+      document.querySelectorAll("[data-inert]").forEach(a=>a.addEventListener("click",e=>{e.preventDefault();showToast("This UI currently supports agent-assisted planning only.");}));renderStep();loadCapabilities();
+    })();
+  </script>
+</body>
+</html>

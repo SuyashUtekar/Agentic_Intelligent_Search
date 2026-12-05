@@ -7,7 +7,7 @@ import os
 import uuid
 from typing import Any
 
-import fitz
+import pymupdf as fitz
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
@@ -208,5 +208,6 @@ async def create_plan(
 
 
 @app.get("/")
+@app.get("/ui")
 def index() -> FileResponse:
-    return FileResponse(PROJECT_ROOT / "ui" / "index.html")
+    return FileResponse(PROJECT_ROOT / "intelligent_search" / "web" / "index.html")

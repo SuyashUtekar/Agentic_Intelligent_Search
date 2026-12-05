@@ -1249,7 +1249,8 @@ snapshot reference to the catalogue responses with the accepted plan.
 
 ### Local UI planning integration (implemented)
 
-The local UI backend at `intelligent_search/web/app.py` exposes `GET /api/health`,
+The local UI backend at `intelligent_search/web/app.py` serves its packaged page
+from `intelligent_search/web/index.html` at `/` and `/ui`, and exposes `GET /api/health`,
 `GET /api/capabilities`, and `POST /api/plan`. It loads the two live chunking
 catalogue routes, accepts PDF uploads for a bounded local planning request,
 renders the selected pages as images, and passes those images plus file
@@ -1265,9 +1266,10 @@ LiteLLM Python package is required. Configure `LITELLM_API_BASE`,
 `LITELLM_API_KEY`. The endpoint must accept multimodal `image_url` content and
 JSON object response formatting.
 
-Run with `uv venv`, `uv pip install -r requirements.txt`, then
-`uv run uvicorn intelligent_search.web.app:app --host 127.0.0.1 --port 8000`.
-Configure `KNOWLEDGE_EXTRACTION_OPTIONS` and `KNOWLEDGE_EMBEDDING_MODELS` from
+From the project root, run `make setup`, configure `.env`, then run
+`make run` (default `127.0.0.1:4040`; override with `make run PORT=8000`).
+The Makefile uses `uv` to create `.venv` and install `requirements.txt`; it
+creates `.env` from `.env.example` only when `.env` is absent. Configure `KNOWLEDGE_EXTRACTION_OPTIONS` and `KNOWLEDGE_EMBEDDING_MODELS` from
 organization registries because no corresponding API routes were supplied.
 This local adapter is planning-only: it does not create Knowledge records,
 perform enterprise user authorization, or poll processing status. Keep it
