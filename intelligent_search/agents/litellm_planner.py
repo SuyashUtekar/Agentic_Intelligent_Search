@@ -52,6 +52,7 @@ class LiteLLMKnowledgePlanner:
             "file_profiles": [
                 {
                     "file_id": p.file_id,
+                    "source_name": p.source_name,
                     "page_count": p.page_count,
                     "document_type": p.document_type,
                     "is_scanned": p.is_scanned,
@@ -75,7 +76,7 @@ class LiteLLMKnowledgePlanner:
                 "model": self._model,
                 "messages": [
                     {"role": "system", "content": system},
-                    {"role": "user", "content": user_content},
+                    {"role": "user", "content": self._multimodal_content(user_content, context)},
                 ],
                 "response_format": {"type": "json_object"},
                 "temperature": self._temperature,
@@ -123,8 +124,8 @@ class LiteLLMKnowledgePlanner:
     @staticmethod
     def _parse_plan(data: Any) -> ProcessingPlan:
         required = {
-            "extraction_options", "chunking_strategy", "chunking_parameters",
-            "is_embedding", "embedding_model_id", "rationale",
+            "extraction_options", "chunking_strategy_id", "chunking_parameters",
+            "is_embedding", "embedding_model_id", "rationale", "document_perspective",
         }
         if not isinstance(data, dict) or not required.issubset(data):
             raise KnowledgeAgentError("LiteLLM plan is missing required fields.")
@@ -137,10 +138,11 @@ class LiteLLMKnowledgePlanner:
             raise KnowledgeAgentError("LiteLLM plan contains fields with invalid types.")
         if not isinstance(data["is_embedding"], bool):
             raise KnowledgeAgentError("is_embedding must be a JSON boolean.")
-        if not isinstance(data["chunking_strategy"], str):
-            raise KnowledgeAgentError("chunking_strategy must be a string.")
-        if not isinstance(data["rationale"], str):
-            raise KnowledgeAgentError("rationale must be a string.")
+        if (not isinstance(data["chunking_strategy_id"], int)
+                or isinstance(data["chunking_strategy_id"], bool)):
+            raise KnowledgeAgentError("chunking_strategy_id must be an integer.")
+        if not isinstance(data["rationale"], str) or not isinstance(data["document_perspective"], str):
+            raise KnowledgeAgentError("rationale and document_perspective must be strings.")
         model_id = data["embedding_model_id"]
         if model_id is not None and not isinstance(model_id, str):
             raise KnowledgeAgentError("embedding_model_id must be a string or null.")
@@ -149,11 +151,25 @@ class LiteLLMKnowledgePlanner:
             raise KnowledgeAgentError("Extraction options must map names to booleans.")
         return ProcessingPlan(
             extraction_options=options,
-            chunking_strategy=data["chunking_strategy"],
+            chunking_strategy_id=data["chunking_strategy_id"],
             chunking_parameters=parameters,
             is_embedding=data["is_embedding"],
             embedding_model_id=model_id,
             rationale=data["rationale"],
+            document_perspective=data["document_perspective"],
             warnings=tuple(warnings),
         )
+
+    @staticmethod
+    def _multimodal_content(text: str, context: PlanningContext) -> Any:
+        if not context.visual_inputs:
+            return text
+        content = [{"type": "text", "text": text}]
+        profiles = {profile.file_id: profile for profile in context.profiles}
+        for file_id, images in context.visual_inputs.items():
+            profile = profiles.get(file_id)
+            label = profile.source_name if profile and profile.source_name else file_id
+            content.append({"type": "text", "text": f"Selected rendered pages from PDF: {label} (file ID {file_id})."})
+            content.extend({"type": "image_url", "image_url": {"url": image}} for image in images)
+        return content
 

@@ -10,8 +10,9 @@ supported settings and explain uncertainty in warnings. The output is a
 proposal and will be validated by application code.
 
 The JSON object must contain:
+- document_perspective: concise description of the document's subject and structure
 - extraction_options: object mapping supported option names to booleans
-- chunking_strategy: one listed strategy identifier
+- chunking_strategy_id: integer ID from the supplied strategy master
 - chunking_parameters: object containing only that strategy's parameters
 - is_embedding: boolean
 - embedding_model_id: approved model identifier, or null when disabled
@@ -19,4 +20,11 @@ The JSON object must contain:
 - warnings: array of strings (optional)
 
 Do not include markdown fences or additional prose outside the JSON object.
+Inspect the supplied document page images when present; ground the perspective
+and strategy choice in those pages and state limitations in warnings.
+Use the exact integer strategy_id from the supplied catalogue. For parameters,
+use only the supplied param_name keys and honor any allowed_values lists. Do
+not invent parameter constraints that are not in the catalogue.
+When the request includes extraction or embedding settings as constraints,
+preserve those exact user-selected values in the returned plan.
 """.strip()

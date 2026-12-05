@@ -53,3 +53,57 @@ class LiteLLMSettings:
             api_base=os.getenv("LITELLM_API_BASE", "").strip() or None,
             api_key=os.getenv("LITELLM_API_KEY", "").strip() or None,
         )
+
+
+@dataclass(frozen=True)
+class KnowledgeApiSettings:
+    """Endpoint configuration for the Knowledge capability APIs."""
+
+    origin: str
+    base_path: str
+    chunking_strategy_master_path: str
+    chunking_strategy_params_path: str
+    timeout_seconds: float = 30.0
+    auth_header: str = "Authorization"
+    auth_scheme: str = "Bearer"
+    api_token: str | None = field(default=None, repr=False)
+
+    @classmethod
+    def from_env(cls, env_file: Path | None = None) -> "KnowledgeApiSettings":
+        load_env_file(env_file)
+        try:
+            timeout = float(os.getenv("KNOWLEDGE_API_TIMEOUT_SECONDS", "30"))
+        except ValueError as exc:
+            raise ValueError("KNOWLEDGE_API_TIMEOUT_SECONDS must be numeric.") from exc
+        if timeout <= 0:
+            raise ValueError("KNOWLEDGE_API_TIMEOUT_SECONDS must be greater than zero.")
+        return cls(
+            origin=os.getenv("KNOWLEDGE_API_ORIGIN", "").strip().rstrip("/"),
+            base_path=os.getenv("KNOWLEDGE_API_BASE_PATH", "").strip().rstrip("/"),
+            chunking_strategy_master_path=os.getenv(
+                "KNOWLEDGE_API_CHUNKING_STRATEGY_MASTER_PATH", ""
+            ).strip(),
+            chunking_strategy_params_path=os.getenv(
+                "KNOWLEDGE_API_CHUNKING_STRATEGY_PARAMS_PATH", ""
+            ).strip(),
+            timeout_seconds=timeout,
+            auth_header=os.getenv("KNOWLEDGE_API_AUTH_HEADER", "Authorization").strip(),
+            auth_scheme=os.getenv("KNOWLEDGE_API_AUTH_SCHEME", "Bearer").strip(),
+            api_token=os.getenv("KNOWLEDGE_API_TOKEN", "").strip() or None,
+        )
+
+    @property
+    def is_configured(self) -> bool:
+        return bool(
+            self.origin
+            and self.base_path
+            and self.chunking_strategy_master_path
+            and self.chunking_strategy_params_path
+        )
+
+    @property
+    def base_url(self) -> str:
+        """Combined origin and API prefix, ready for a future HTTP adapter."""
+        if not self.origin:
+            return ""
+        return f"{self.origin}/{self.base_path.lstrip('/')}" if self.base_path else self.origin

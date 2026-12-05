@@ -12,13 +12,15 @@ five-processor pipeline remain the execution system.
 ## Integration boundary
 
 The repository currently contains handoff documents but no application source,
-OpenAPI schema, database DDL, Knowledge API adapter, or processor client. The
-LiteLLM planner is included, but the following deployment-specific pieces must
-be connected before this agent can run in the application:
+OpenAPI schema, database DDL, or processor client. The LiteLLM planner and a
+JWT-authenticated client for the two chunking catalogue GET endpoints are
+included, but the following deployment-specific pieces must be connected
+before the full agent can run in the application:
 
-- `KnowledgeTools`: authorization, file profiling, live extraction/chunking/
-  model catalogues, exact chunk-parameter validation, Knowledge API submission,
-  and job-status normalization.
+- `KnowledgeTools`: authorization, file profiling, live extraction/model
+  catalogues, Knowledge API submission, and job-status normalization. The
+  chunking catalogue client is implemented in `knowledge_catalogue.py`; wire
+  its response into the `KnowledgeTools` adapter.
 - `KnowledgePlanner`: the model integration that returns a structured
   `ProcessingPlan`. `LiteLLMKnowledgePlanner` is included and uses the
   LiteLLM `completion()` interface with JSON output mode. The configured model
@@ -26,8 +28,30 @@ be connected before this agent can run in the application:
   the agent checks it against live catalogues and trusted parameter validation.
 - Durable task/checkpoint and audit persistence in the orchestration layer.
 
-No endpoint paths, database columns, Kafka topics, or model names are assumed
-here. Use current source/configuration as the contract when adding adapters.
+No database columns, Kafka topics, or model names are assumed here. Use current
+source/configuration as the contract when adding adapters.
+
+## Knowledge API endpoint configuration
+
+Copy `.env.example` to `.env`, then set values from your deployment.
+`KnowledgeApiSettings.from_env()` reads the Knowledge API origin and base path,
+catalogue paths, authentication header/scheme/token, and request timeout. The
+supplied base path is `/api/v1/knowledge`; relative paths are `/master/strategy`
+and `/master/strategyParam`. Together these form
+`GET {origin}/api/v1/knowledge/master/strategy` and
+`GET {origin}/api/v1/knowledge/master/strategyParam`. The API host/origin and
+JWT still need to be supplied in the deployment environment. The auth scheme
+defaults to `Bearer`.
+
+These settings configure where to call. Do **not** put strategy records,
+parameter schemas, or their current values in `.env`; `KnowledgeCatalogueClient`
+fetches both JSON arrays and derives the strategy/parameter allowlist at runtime.
+The planner must select an exact integer `strategy_id` from the returned master
+and use parameter names and enum values from the matching parameter response.
+The API response does not specify parameter types, requiredness, or numeric
+ranges, so the client does not invent those constraints. The catalogue client
+is not yet wired to a deployment-specific `KnowledgeTools` adapter or the rest
+of the Knowledge API lifecycle.
 
 ## LiteLLM planner setup
 
@@ -49,9 +73,10 @@ The factory reads `.env` once and builds `LiteLLMKnowledgePlanner` from
 `LITELLM_API_BASE` / `LITELLM_API_KEY` values. Process environment values take
 precedence over the local file.
 
-The planner receives file metadata and capability schemas, not extracted
-document text. It returns settings only; application-side validation and
-authorization remain authoritative.
+The planner receives file metadata, capability schemas, and optional rendered
+PDF page images as multimodal LiteLLM inputs. It proposes a document perspective
+and processing settings; application-side validation and authorization remain
+authoritative.
 
 ## Expected processor status normalization
 

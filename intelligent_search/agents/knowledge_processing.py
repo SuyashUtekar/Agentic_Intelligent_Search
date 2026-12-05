@@ -45,6 +45,7 @@ class KnowledgeRequest:
 @dataclass(frozen=True)
 class FileProfile:
     file_id: str
+    source_name: str | None = None
     page_count: int | None = None
     document_type: str | None = None
     is_scanned: bool | None = None
@@ -61,6 +62,8 @@ class PlanningContext:
     extraction_options: frozenset[str]
     chunking_schemas: Mapping[str, Mapping[str, object]]
     embedding_models: frozenset[str]
+    visual_inputs: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    constraints: Mapping[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -68,11 +71,12 @@ class ProcessingPlan:
     """A candidate plan produced by the planner and checked before use."""
 
     extraction_options: Mapping[str, bool]
-    chunking_strategy: str
+    chunking_strategy_id: int
     chunking_parameters: Mapping[str, object]
     is_embedding: bool
     embedding_model_id: str | None
     rationale: str
+    document_perspective: str = ""
     warnings: tuple[str, ...] = ()
 
 
@@ -120,8 +124,15 @@ class KnowledgeTools(Protocol):
 
     def get_approved_embedding_models(self) -> frozenset[str]: ...
 
-    def validate_chunking_parameters(self, strategy: str,
-                                     parameters: Mapping[str, object]) -> None: ...
+    def get_visual_inputs(self, file_ids: Sequence[str],
+                          page_ranges: Mapping[str, tuple[int, int]]) -> Mapping[str, tuple[str, ...]]: ...
+
+    def validate_chunking_parameters(
+        self,
+        strategy_id: int,
+        parameters: Mapping[str, object],
+        strategy_schema: Mapping[str, object],
+    ) -> None: ...
 
     def create_knowledge(self, request: KnowledgeRequest,
                          plan: ProcessingPlan,
@@ -171,11 +182,15 @@ class KnowledgeProcessingAgent:
             extraction_options=self._tools.get_extraction_options(),
             chunking_schemas=schemas,
             embedding_models=self._tools.get_approved_embedding_models(),
+            visual_inputs=self._tools.get_visual_inputs(request.file_ids, request.page_ranges),
+            constraints=request.constraints,
         )
         proposed = self._planner.create_plan(request, context)
         self._validate_plan(proposed, context)
         self._tools.validate_chunking_parameters(
-            proposed.chunking_strategy, proposed.chunking_parameters
+            proposed.chunking_strategy_id,
+            proposed.chunking_parameters,
+            schemas[str(proposed.chunking_strategy_id)],
         )
         return proposed
 
@@ -192,10 +207,14 @@ class KnowledgeProcessingAgent:
             extraction_options=self._tools.get_extraction_options(),
             chunking_schemas=self._tools.get_chunking_schemas(),
             embedding_models=self._tools.get_approved_embedding_models(),
+            visual_inputs={},
+            constraints={},
         )
         self._validate_plan(plan, context)
         self._tools.validate_chunking_parameters(
-            plan.chunking_strategy, plan.chunking_parameters
+            plan.chunking_strategy_id,
+            plan.chunking_parameters,
+            context.chunking_schemas[str(plan.chunking_strategy_id)],
         )
         return self._tools.create_knowledge(request, plan, idempotency_key)
 
@@ -289,7 +308,15 @@ class KnowledgeProcessingAgent:
             raise PlanValidationError(
                 "Unsupported extraction options: " + ", ".join(sorted(unknown_options))
             )
-        if plan.chunking_strategy not in context.chunking_schemas:
+        requested_options = context.constraints.get("extraction_options")
+        if isinstance(requested_options, Mapping) and dict(plan.extraction_options) != dict(requested_options):
+            raise PlanValidationError("The proposed extraction options differ from the user's selected options.")
+        if (not isinstance(plan.chunking_strategy_id, int)
+                or isinstance(plan.chunking_strategy_id, bool)
+                or plan.chunking_strategy_id <= 0):
+            raise PlanValidationError("The selected chunking strategy ID is invalid.")
+        strategy_key = str(plan.chunking_strategy_id)
+        if strategy_key not in context.chunking_schemas:
             raise PlanValidationError("The selected chunking strategy is not supported.")
         if plan.is_embedding:
             if not plan.embedding_model_id:
@@ -298,11 +325,17 @@ class KnowledgeProcessingAgent:
                 raise PlanValidationError("The selected embedding model is not approved.")
         elif plan.embedding_model_id is not None:
             raise PlanValidationError("Do not select an embedding model when embeddings are disabled.")
+        requested_embedding = context.constraints.get("is_embedding")
+        if isinstance(requested_embedding, bool) and plan.is_embedding != requested_embedding:
+            raise PlanValidationError("The proposed embedding setting differs from the user's selection.")
+        requested_model = context.constraints.get("embedding_model_id")
+        if plan.is_embedding and isinstance(requested_model, str) and plan.embedding_model_id != requested_model:
+            raise PlanValidationError("The proposed embedding model differs from the user's selection.")
 
         # Strategy schemas can be application-specific; the trusted adapter
         # performs exact type/range validation against the current schema.
         # This local check prevents unsupported fields even if the adapter is lax.
-        schema = context.chunking_schemas[plan.chunking_strategy]
+        schema = context.chunking_schemas[strategy_key]
         properties = schema.get("properties", {})
         if isinstance(properties, Mapping):
             unknown = set(plan.chunking_parameters) - set(properties)

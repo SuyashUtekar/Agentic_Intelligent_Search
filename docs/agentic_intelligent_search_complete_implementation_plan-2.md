@@ -319,6 +319,31 @@ Strategy selection should depend on document structure, intended
 retrieval use case, evaluation evidence, cost and operational
 constraints. No strategy should be assumed universally best.
 
+### Agent-assisted Knowledge creation UI
+
+The Knowledge creation UI keeps the existing file, extraction and embedding
+inputs, and adds a reviewable agent-planning stage:
+
+1. **Source files:** upload PDFs and select page ranges per file.
+2. **Knowledge setup:** enter the knowledge name, extraction options and
+   whether embeddings are enabled; select an approved embedding model when
+   enabled.
+3. **Agent plan:** show the Knowledge Processing Agent's progress as it checks
+   file access, profiles/prepares supported multimodal inputs, reads the live
+   chunking strategy/parameter APIs, asks Qwen3.5 for a plan, and validates the
+   proposal.
+4. **Review:** show the document perspective, selected strategy and parameters,
+   validation results and final plan verdict. Only an accepted plan can be
+   submitted to the Knowledge API.
+
+The interface must distinguish the model's recommendation from the
+deterministic validation verdict and show when a human decision is required.
+The current standalone UI is disconnected: it shows pending states and does
+not load mock catalogue data, fabricate plans/verdicts, upload files, or call
+Qwen, Knowledge APIs or Structure Validation. Production UI wiring must use
+authenticated backend task/status APIs and must not call these services
+directly from browser code.
+
 ### Inputs
 
 - User objective.
@@ -1178,18 +1203,70 @@ GET                     `/api/v1/knowledge/{knowledge_id}/versions`    List vers
 
 ### Knowledge planning capability APIs
 
-The Knowledge Processing Agent must call the existing Chunking Strategy
-Master API to obtain currently supported strategies and the Chunking
-Strategy Parameters API for the parameter schema of each candidate
-strategy. These are read-only capability calls and must be made before
-Qwen3.5 proposes a plan. Exact routes, methods, authentication and response
-schemas must be taken from the deployed Knowledge API OpenAPI/source; do
-not infer them from these logical API names.
+The Knowledge Processing Agent calls both read-only capability endpoints
+before Qwen3.5 proposes a plan:
 
-Use the returned identifiers and parameter definitions as the allowlist
-for the model prompt. Re-fetch or verify the catalogue before submission
-if it may have changed during planning. Persist a version/hash or snapshot
-reference to the catalogue responses with the accepted plan.
+| Method | Relative route (under `/api/v1/knowledge`) | Response |
+|---|---|---|
+| GET | `/master/strategy` | Array of `{strategy_id, strategy_name, strategy_description}` |
+| GET | `/master/strategyParam` | Array of `{strategy_id, params: [{param_id, param_name, value?}]}` |
+
+The supplied strategy master currently contains IDs 1 Section-Wise, 2
+Paragraph, 3 Recursive, 5 Sliding-Window, 6 Fixed-Character, 7 Fixed-Token,
+8 CDTA, and 12 Entity. The supplied parameter response maps ID 2 to
+`gap_size`; ID 3 to `chunk_size` and `separator` (allowed values `,`, `.`,
+`/n`, `/n/n`); ID 5 to `chunk_size`, `window_size`, and
+`skip_redundant_end`; ID 6 to `chunk_size`; and ID 7 to `chunk_size` and
+`tokenizer_type` (allowed values `nltk`, `bert`). The response currently has
+no parameter rows for IDs 1, 8, or 12. Treat these as having no configurable
+parameters only if confirmed by the API owner; do not infer undocumented
+requirements.
+
+Configure the API origin, base path, master endpoint path, parameter endpoint
+path, authentication settings and timeout through environment configuration
+(`.env` locally, secret manager/environment variables in managed deployments).
+The supplied base path is `/api/v1/knowledge`; the API host/origin and JWT
+remain to be provided. Keep these settings separate from capability data: the
+strategy master and parameter values are fetched at runtime and must not be
+copied into `.env`. `KnowledgeCatalogueClient` implements these two GET calls,
+bearer-token authentication, JSON-array parsing, and a live schema keyed by
+strategy ID.
+
+The implementation template uses `KNOWLEDGE_API_ORIGIN`,
+`KNOWLEDGE_API_BASE_PATH`,
+`KNOWLEDGE_API_CHUNKING_STRATEGY_MASTER_PATH`,
+`KNOWLEDGE_API_CHUNKING_STRATEGY_PARAMS_PATH`,
+`KNOWLEDGE_API_AUTH_HEADER`, `KNOWLEDGE_API_AUTH_SCHEME`,
+`KNOWLEDGE_API_TOKEN` and `KNOWLEDGE_API_TIMEOUT_SECONDS`. Local values are
+documented in `.env.example`; never commit populated credentials.
+
+Use the returned integer identifiers and parameter definitions as the allowlist
+for the model prompt. Accept parameter names and supplied enum values only. The
+response does not define parameter types, requiredness, or numeric ranges; do
+not invent those validation rules. Re-fetch or verify the catalogue before
+submission if it may have changed during planning. Persist a version/hash or
+snapshot reference to the catalogue responses with the accepted plan.
+
+### Local UI planning integration (implemented)
+
+The local UI backend at `intelligent_search/web/app.py` exposes `GET /api/health`,
+`GET /api/capabilities`, and `POST /api/plan`. It loads the two live chunking
+catalogue routes, accepts PDF uploads for a bounded local planning request,
+renders the selected pages as images, and passes those images plus file
+metadata and capability schemas to the configured LiteLLM model. The planner
+returns a document perspective, strategy ID, parameters, extraction/embedding
+choices, rationale, and warnings; the Knowledge Processing Agent validates
+those values before the UI displays an accepted-for-review verdict. User
+selected extraction and embedding settings are enforced as constraints.
+
+Run with `uv venv`, `uv pip install -r requirements.txt`, then
+`uv run uvicorn intelligent_search.web.app:app --host 127.0.0.1 --port 8000`.
+Configure `KNOWLEDGE_EXTRACTION_OPTIONS` and `KNOWLEDGE_EMBEDDING_MODELS` from
+organization registries because no corresponding API routes were supplied.
+This local adapter is planning-only: it does not create Knowledge records,
+perform enterprise user authorization, or poll processing status. Keep it
+bound to loopback; production use requires the organization's authenticated
+file and Knowledge API adapters.
 
 ### Structure Validation Service integration
 
@@ -1841,9 +1918,11 @@ five-processor Knowledge pipeline with LLM calls.
 | Orchestration | Add a shared Supervisor/orchestrator that accepts objectives, delegates to specialist agents, observes results, and supports bounded re-planning, retry, cancellation and escalation. |
 | Durable state | Persist task, run, step, checkpoint, budget, approval and outcome state. Keep task, agent-step, existing processor/job and Checker statuses distinct. |
 | Tool adapters | Wrap current Knowledge, Search, Resource and job-status capabilities in typed, versioned tools with authorization, scope enforcement, side-effect class, idempotency, timeout, retry and audit behavior. No direct agent access to Oracle, MinIO, Kafka or Elasticsearch. |
+| Knowledge API configuration | Load origin, base path, strategy-master path, strategy-parameter path template, JWT authentication settings and timeout from environment configuration. The supplied path is `/api/v1/knowledge`; obtain the host and exact route contracts before implementing calls. Fetch strategy/parameter data at runtime; do not hardcode catalogue values in `.env`. |
 | Agentic Search | Add query planning, adaptive lexical/semantic/hybrid/custom retrieval selection, evidence packaging, answer generation, citation checking, bounded additional retrieval and abstention. Retain direct deterministic Search APIs. |
 | Agentic Knowledge | Add document profiling and supported configuration selection, then submit through the existing Knowledge API and monitor its job. Preserve PDFLens via Data Extractor, parallel Chunking/Visual Intelligence, consolidation join and the persisted conditional embedding branch. |
 | Qwen3.5 plan selection | Route authorized text/image inputs through the organization LiteLLM deployment. Fetch the strategy master and parameter schemas through Knowledge APIs first; require Qwen output to reference only those supplied choices. Treat raw-PDF support and multimodal request shape as deployment-specific. |
+| Knowledge creation UI | Extend the existing three-page flow with agent-plan progress and a review/verdict stage. Keep source/page-range and extraction/embedding inputs; show a pending state until real backend results arrive, and never fabricate catalogue, proposal, or verdict data. |
 | Structure validation | Integrate the existing Structure Validation Agent as a supporting service. Add a validate-only endpoint and a versioned Knowledge Plan Proposal schema; keep live Oracle-backed strategy/parameter validation in Intelligent Search. Do not use its current LLM-backed `/v1/extract` route as a pure validator. |
 | Plan verdict | Add deterministic `ACCEPTED`, `REJECTED` and `HUMAN_REVIEW` outcomes after structure validation, live catalogue checks and policy checks. Only accepted plans can be submitted to the Knowledge API. |
 | Quality and Checker | Add post-processing quality reports and independent checks against actual artifacts and immutable configuration snapshots. Implement `APPROVED`, `REJECTED` and `HUMAN_REVIEW`; keep mandatory checks deterministic and model judgments advisory/calibrated. |
@@ -1912,6 +1991,9 @@ evidence and exposes execution/cost metrics.
 - Implement document profiling.
 - Prepare authorized multimodal file inputs and call the configured Qwen3.5
   deployment through LiteLLM to propose perspective and chunking settings.
+- Add the Knowledge creation UI stages for source/page selection, knowledge
+  settings, agent progress, and proposal review; connect only through
+  authenticated backend task/status APIs.
 - Fetch the chunking strategy master and parameter schemas before planning;
   structure-validate the proposal and then deterministically validate it
   against the current Knowledge API responses.
