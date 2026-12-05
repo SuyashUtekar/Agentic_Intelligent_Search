@@ -13,7 +13,7 @@ uv pip install -r requirements.txt
 cp .env.example .env  # only if you do not already have a local .env
 ```
 
-Set `LITELLM_MODEL`, `KNOWLEDGE_API_ORIGIN`, and `KNOWLEDGE_API_TOKEN` in `.env`. Configure `KNOWLEDGE_EXTRACTION_OPTIONS` and `KNOWLEDGE_EMBEDDING_MODELS` as JSON arrays using values from your organization. Run:
+Set `LITELLM_API_BASE`, `LITELLM_MODEL`, `KNOWLEDGE_API_ORIGIN`, and `KNOWLEDGE_API_TOKEN` in `.env`. `LITELLM_API_BASE` points to your organization's OpenAI-compatible LiteLLM API (commonly ending in `/v1`); set `LITELLM_CHAT_COMPLETIONS_PATH` if its route differs from `/chat/completions`. No LiteLLM Python package is installed or needed. Configure `KNOWLEDGE_EXTRACTION_OPTIONS` and `KNOWLEDGE_EMBEDDING_MODELS` as JSON arrays using values from your organization. Run:
 
 ```bash
 uv run uvicorn intelligent_search.web.app:app --host 127.0.0.1 --port 8000

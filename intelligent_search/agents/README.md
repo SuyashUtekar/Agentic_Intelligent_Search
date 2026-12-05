@@ -22,9 +22,9 @@ before the full agent can run in the application:
   chunking catalogue client is implemented in `knowledge_catalogue.py`; wire
   its response into the `KnowledgeTools` adapter.
 - `KnowledgePlanner`: the model integration that returns a structured
-  `ProcessingPlan`. `LiteLLMKnowledgePlanner` is included and uses the
-  LiteLLM `completion()` interface with JSON output mode. The configured model
-  or deployment alias is injected; the model output is only a proposal, and
+  `ProcessingPlan`. `LiteLLMKnowledgePlanner` is included and sends JSON
+  chat-completion requests directly to the organization's LiteLLM HTTP API.
+  The configured model or deployment alias is injected; the model output is only a proposal, and
   the agent checks it against live catalogues and trusted parameter validation.
 - Durable task/checkpoint and audit persistence in the orchestration layer.
 
@@ -55,12 +55,12 @@ of the Knowledge API lifecycle.
 
 ## LiteLLM planner setup
 
-LiteLLM must be installed and configured for the approved model on the target
-machine. Provide the organization-approved LiteLLM model/deployment name when
-constructing `LiteLLMKnowledgePlanner`; do not hard-code credentials in this
-package. JSON output mode depends on the selected provider/model supporting the
-LiteLLM `response_format` mapping, so confirm that capability in the org
-deployment configuration.
+No LiteLLM Python package is needed. Set the organization's API URL in
+`LITELLM_API_BASE`, its route in `LITELLM_CHAT_COMPLETIONS_PATH` (default
+`/chat/completions`), and the approved model/deployment alias in `LITELLM_MODEL`.
+If the proxy requires a key, set `LITELLM_API_KEY`; requests send it as a Bearer
+token. The API must accept OpenAI-compatible chat-completion JSON, multimodal
+`image_url` content, and `response_format: {"type":"json_object"}`.
 
 ```python
 from intelligent_search.agents.factory import build_knowledge_processing_agent
@@ -69,8 +69,9 @@ agent = build_knowledge_processing_agent(tools=knowledge_tools_adapter)
 ```
 
 The factory reads `.env` once and builds `LiteLLMKnowledgePlanner` from
-`LITELLM_MODEL`, `LITELLM_TIMEOUT_SECONDS`, `LITELLM_TEMPERATURE`, and optional
-`LITELLM_API_BASE` / `LITELLM_API_KEY` values. Process environment values take
+`LITELLM_MODEL`, `LITELLM_TIMEOUT_SECONDS`, `LITELLM_TEMPERATURE`,
+`LITELLM_API_BASE`, `LITELLM_CHAT_COMPLETIONS_PATH`, and optional
+`LITELLM_API_KEY` values. Process environment values take
 precedence over the local file.
 
 The planner receives file metadata, capability schemas, and optional rendered

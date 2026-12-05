@@ -31,6 +31,7 @@ def load_env_file(path: Path | None = None) -> None:
 @dataclass(frozen=True)
 class LiteLLMSettings:
     model: str
+    chat_completions_path: str = "/chat/completions"
     timeout_seconds: float = 60.0
     temperature: float = 0.0
     api_base: str | None = None
@@ -48,6 +49,9 @@ class LiteLLMSettings:
             raise ValueError("LITELLM_TIMEOUT_SECONDS must be greater than zero.")
         return cls(
             model=os.getenv("LITELLM_MODEL", "").strip(),
+            chat_completions_path=os.getenv(
+                "LITELLM_CHAT_COMPLETIONS_PATH", "/chat/completions"
+            ).strip(),
             timeout_seconds=timeout,
             temperature=temperature,
             api_base=os.getenv("LITELLM_API_BASE", "").strip() or None,

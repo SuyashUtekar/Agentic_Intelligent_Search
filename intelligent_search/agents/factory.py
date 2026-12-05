@@ -20,5 +20,6 @@ def build_knowledge_processing_agent(
         temperature=config.temperature,
         api_base=config.api_base,
         api_key=config.api_key,
+        chat_completions_path=config.chat_completions_path,
     )
     return KnowledgeProcessingAgent(tools=tools, planner=planner)

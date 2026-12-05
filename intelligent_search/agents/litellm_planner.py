@@ -4,11 +4,8 @@ from __future__ import annotations
 
 import json
 from typing import Any, Callable
-
-try:
-    from litellm import completion as litellm_completion
-except ImportError:  # Keep the domain package importable outside the org runtime.
-    litellm_completion = None
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 from .knowledge_processing import (
     KnowledgeAgentError,
@@ -21,7 +18,7 @@ from .prompts.knowledge_processing import KNOWLEDGE_PLANNER_SYSTEM_PROMPT
 
 
 class LiteLLMKnowledgePlanner:
-    """Structured planner backed by LiteLLM's provider-neutral completion API.
+    """Structured planner using LiteLLM's OpenAI-compatible HTTP API.
 
     `model` is the deployment/model alias configured by the organization. The
     model proposes a plan only; KnowledgeProcessingAgent validates that plan
@@ -30,15 +27,17 @@ class LiteLLMKnowledgePlanner:
 
     def __init__(self, model: str, completion: Callable[..., Any] | None = None,
                  timeout: float = 60.0, temperature: float = 0.0,
-                 api_base: str | None = None, api_key: str | None = None) -> None:
+                 api_base: str | None = None, api_key: str | None = None,
+                 chat_completions_path: str = "/chat/completions") -> None:
         if not model.strip():
             raise ValueError("A LiteLLM model or deployment name is required.")
         self._model = model
-        self._completion = completion or self._litellm_completion
+        self._completion = completion or self._http_completion
         self._timeout = timeout
         self._temperature = temperature
         self._api_base = api_base
         self._api_key = api_key
+        self._chat_completions_path = chat_completions_path
 
     def create_plan(self, request: KnowledgeRequest,
                     context: PlanningContext) -> ProcessingPlan:
@@ -80,12 +79,11 @@ class LiteLLMKnowledgePlanner:
                 ],
                 "response_format": {"type": "json_object"},
                 "temperature": self._temperature,
-                "timeout": self._timeout,
             }
-            if self._api_base:
-                completion_kwargs["api_base"] = self._api_base
-            if self._api_key:
-                completion_kwargs["api_key"] = self._api_key
+            completion_kwargs["api_base"] = self._api_base
+            completion_kwargs["api_key"] = self._api_key
+            completion_kwargs["chat_completions_path"] = self._chat_completions_path
+            completion_kwargs["timeout"] = self._timeout
             response = self._completion(
                 **completion_kwargs,
             )
@@ -100,12 +98,39 @@ class LiteLLMKnowledgePlanner:
             raise KnowledgeAgentError("LiteLLM could not produce a valid plan.") from exc
 
     @staticmethod
-    def _litellm_completion(**kwargs: Any) -> Any:
-        if litellm_completion is None:
-            raise KnowledgeAgentError(
-                "LiteLLM is required for LiteLLMKnowledgePlanner."
-            )
-        return litellm_completion(**kwargs)
+    def _http_completion(**kwargs: Any) -> Any:
+        api_base = kwargs.get("api_base")
+        if not isinstance(api_base, str) or not api_base.strip():
+            raise KnowledgeAgentError("Set LITELLM_API_BASE to your LiteLLM API URL.")
+        base = api_base.strip().rstrip("/")
+        endpoint_path = str(kwargs.get("chat_completions_path") or "/chat/completions").strip()
+        if base.endswith("/chat/completions"):
+            url = base
+        else:
+            if not endpoint_path.startswith("/"):
+                endpoint_path = "/" + endpoint_path
+            if base.endswith("/v1") and endpoint_path.startswith("/v1/"):
+                endpoint_path = endpoint_path[3:]
+            url = base + endpoint_path
+
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        api_key = kwargs.get("api_key")
+        if isinstance(api_key, str) and api_key.strip():
+            headers["Authorization"] = "Bearer " + api_key.strip()
+        body = {
+            "model": kwargs["model"],
+            "messages": kwargs["messages"],
+            "response_format": kwargs["response_format"],
+            "temperature": kwargs["temperature"],
+        }
+        request = Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
+        try:
+            with urlopen(request, timeout=float(kwargs["timeout"])) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            raise KnowledgeAgentError(f"LiteLLM API returned HTTP {exc.code}.") from exc
+        except (URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+            raise KnowledgeAgentError("Could not read a valid response from the LiteLLM API.") from exc
 
     @staticmethod
     def _get_content(response: Any) -> str:

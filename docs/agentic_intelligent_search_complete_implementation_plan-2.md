@@ -1258,6 +1258,12 @@ returns a document perspective, strategy ID, parameters, extraction/embedding
 choices, rationale, and warnings; the Knowledge Processing Agent validates
 those values before the UI displays an accepted-for-review verdict. User
 selected extraction and embedding settings are enforced as constraints.
+The planner sends OpenAI-compatible chat-completion HTTP requests directly to
+the organization LiteLLM endpoint using Python standard-library HTTP; no
+LiteLLM Python package is required. Configure `LITELLM_API_BASE`,
+`LITELLM_CHAT_COMPLETIONS_PATH`, `LITELLM_MODEL`, and optional
+`LITELLM_API_KEY`. The endpoint must accept multimodal `image_url` content and
+JSON object response formatting.
 
 Run with `uv venv`, `uv pip install -r requirements.txt`, then
 `uv run uvicorn intelligent_search.web.app:app --host 127.0.0.1 --port 8000`.
