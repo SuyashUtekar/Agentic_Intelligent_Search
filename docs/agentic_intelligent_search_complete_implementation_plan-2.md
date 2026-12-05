@@ -1252,6 +1252,12 @@ not invent those validation rules. Re-fetch or verify the catalogue before
 submission if it may have changed during planning. Persist a version/hash or
 snapshot reference to the catalogue responses with the accepted plan.
 
+
+For Knowledge API HTTP 401, verify the current JWT in `KNOWLEDGE_API_TOKEN`,
+the configured auth scheme, and that the token is stored without a `Bearer`
+prefix (the client adds it). Process environment variables override `.env`.
+HTTP 403 indicates an accepted credential may lack catalogue read permission.
+
 ### Local UI planning integration (implemented)
 
 The local UI backend at `intelligent_search/web/app.py` serves its packaged page

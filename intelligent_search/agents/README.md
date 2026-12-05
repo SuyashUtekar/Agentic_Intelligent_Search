@@ -36,16 +36,18 @@ source/configuration as the contract when adding adapters.
 Copy `.env.example` to `.env`, then set values from your deployment.
 `KnowledgeApiSettings.from_env()` reads the Knowledge API origin and base path,
 catalogue paths, authentication header/scheme/token, and request timeout. The
-supplied base path is `/api/v1/knowledge`; relative paths are `/master/strategy`
+configured origin is `https://knowledge-api-ai-platform-dev.apps.ocpvclidev.rebit.org.in` and the supplied base path is `/api/v1/knowledge`; relative paths are `/master/strategy`
 and `/master/strategyParam`. Together these form
-`GET {origin}/api/v1/knowledge/master/strategy` and
-`GET {origin}/api/v1/knowledge/master/strategyParam`. The API host/origin and
-JWT still need to be supplied in the deployment environment. The auth scheme
-defaults to `Bearer`.
+`GET https://knowledge-api-ai-platform-dev.apps.ocpvclidev.rebit.org.in/api/v1/knowledge/master/strategy` and
+`GET https://knowledge-api-ai-platform-dev.apps.ocpvclidev.rebit.org.in/api/v1/knowledge/master/strategyParam`. Set the JWT in `.env` or
+the process environment; the auth scheme defaults to `Bearer`. Keep only the
+raw JWT in `KNOWLEDGE_API_TOKEN` (the client adds the scheme and removes a
+duplicate prefix if pasted). Process environment variables take precedence
+over `.env` values.
 
 The embedding model catalogue route is configured by
 `KNOWLEDGE_API_EMBEDDING_MODELS_PATH`, currently `/master/model`, resulting in
-`GET {origin}/api/v1/knowledge/master/model`. The response supplies model IDs,
+`GET https://knowledge-api-ai-platform-dev.apps.ocpvclidev.rebit.org.in/api/v1/knowledge/master/model`. The response supplies model IDs,
 names, dimensions, paths, and descriptions; the UI shows model names and puts
 the selected numeric `model_id` into the create request body as a string.
 

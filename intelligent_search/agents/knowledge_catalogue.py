@@ -164,8 +164,10 @@ class KnowledgeCatalogueClient:
 
     def _get_json(self, path: str) -> Any:
         url = f"{self._settings.base_url}/{path.lstrip('/')}"
-        token = self._settings.api_token
+        token = (self._settings.api_token or "").strip()
         scheme = self._settings.auth_scheme.strip()
+        while scheme and token.casefold().startswith((scheme + " ").casefold()):
+            token = token[len(scheme):].strip()
         authorization = f"{scheme} {token}" if scheme else token
         request = Request(
             url,
@@ -179,8 +181,23 @@ class KnowledgeCatalogueClient:
             with urlopen(request, timeout=self._settings.timeout_seconds) as response:
                 return json.loads(response.read().decode("utf-8"))
         except HTTPError as exc:
+            if exc.code == 401:
+                message = (
+                    "Knowledge catalogue API returned HTTP 401 Unauthorized. Check that "
+                    "KNOWLEDGE_API_TOKEN is a current JWT with access to this API, "
+                    "KNOWLEDGE_API_AUTH_SCHEME matches the API (default Bearer), and "
+                    "the token value does not include a duplicate Bearer prefix. "
+                    "A process environment variable overrides the value in .env."
+                )
+            elif exc.code == 403:
+                message = (
+                    "Knowledge catalogue API returned HTTP 403 Forbidden. The JWT was "
+                    "accepted but may not have permission to read this catalogue."
+                )
+            else:
+                message = f"Knowledge catalogue API returned HTTP {exc.code}."
             raise KnowledgeCatalogueError(
-                f"Knowledge catalogue API returned HTTP {exc.code}."
+                message
             ) from exc
         except (URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise KnowledgeCatalogueError("Could not read a valid Knowledge catalogue response.") from exc
