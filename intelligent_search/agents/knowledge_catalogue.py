@@ -1,4 +1,4 @@
-"""JWT-authenticated client for the Knowledge chunking catalogue APIs."""
+"""JWT-authenticated client for Knowledge chunking and embedding catalogues."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ class ChunkingCatalogue:
 
 
 class KnowledgeCatalogueClient:
-    """Fetch live strategies and parameters; values are never hard-coded here."""
+    """Fetch live strategies, parameters, and embedding models."""
 
     def __init__(self, settings: KnowledgeApiSettings) -> None:
         self._settings = settings
@@ -96,6 +96,39 @@ class KnowledgeCatalogueClient:
         if any(not isinstance(row, dict) for row in master + params):
             raise KnowledgeCatalogueError("Chunking catalogue rows must be JSON objects.")
         return ChunkingCatalogue(tuple(master), tuple(params))
+
+    def fetch_embedding_models(self) -> tuple[Mapping[str, Any], ...]:
+        self._validate_configuration()
+        if not self._settings.embedding_models_path:
+            raise KnowledgeCatalogueError(
+                "Set KNOWLEDGE_API_EMBEDDING_MODELS_PATH to the embedding-model GET route."
+            )
+        if not self._settings.api_token:
+            raise KnowledgeCatalogueError("Set KNOWLEDGE_API_TOKEN to the Knowledge API JWT.")
+        rows = self._get_json(self._settings.embedding_models_path)
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise KnowledgeCatalogueError("Embedding model endpoint must return a JSON array of objects.")
+        model_ids: set[int] = set()
+        parsed: list[Mapping[str, Any]] = []
+        for row in rows:
+            model_id = self._positive_int(row.get("model_id"), "model_id")
+            if model_id in model_ids:
+                raise KnowledgeCatalogueError("Duplicate model_id in embedding model response.")
+            model_ids.add(model_id)
+            name = row.get("model_name")
+            dimensions = row.get("dimensions")
+            if not isinstance(name, str) or not name.strip():
+                raise KnowledgeCatalogueError("Each embedding model needs a model_name.")
+            if not isinstance(dimensions, int) or isinstance(dimensions, bool) or dimensions <= 0:
+                raise KnowledgeCatalogueError("Each embedding model needs positive integer dimensions.")
+            parsed.append({
+                "model_id": model_id,
+                "model_name": name,
+                "dimensions": dimensions,
+                "model_path": row.get("model_path"),
+                "model_description": row.get("model_description", ""),
+            })
+        return tuple(parsed)
 
     @staticmethod
     def validate_chunking_parameters(

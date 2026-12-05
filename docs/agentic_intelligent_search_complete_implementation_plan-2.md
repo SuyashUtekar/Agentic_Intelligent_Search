@@ -1213,7 +1213,13 @@ before Qwen3.5 proposes a plan:
 
 The supplied strategy master currently contains IDs 1 Section-Wise, 2
 Paragraph, 3 Recursive, 5 Sliding-Window, 6 Fixed-Character, 7 Fixed-Token,
-8 CDTA, and 12 Entity. The supplied parameter response maps ID 2 to
+8 CDTA, and 12 Entity. The embedding model GET route is `/master/model` under the same base path. Its
+response is an array of `{model_id, model_name, dimensions, model_path,
+model_description}`. The UI loads this catalogue live; the selected numeric ID
+is serialized as a string because `embedding_model_id` in the create body is a
+string.
+
+The supplied parameter response maps ID 2 to
 `gap_size`; ID 3 to `chunk_size` and `separator` (allowed values `,`, `.`,
 `/n`, `/n/n`); ID 5 to `chunk_size`, `window_size`, and
 `skip_redundant_end`; ID 6 to `chunk_size`; and ID 7 to `chunk_size` and
@@ -1257,8 +1263,8 @@ renders the selected pages as images, and passes those images plus file
 metadata and capability schemas to the configured LiteLLM model. The planner
 returns a document perspective, strategy ID, parameters, extraction/embedding
 choices, rationale, and warnings; the Knowledge Processing Agent validates
-those values before the UI displays an accepted-for-review verdict. User
-selected extraction and embedding settings are enforced as constraints.
+those values before the UI displays the generated request body. User-selected
+extraction and embedding settings are enforced as constraints.
 The planner sends OpenAI-compatible chat-completion HTTP requests directly to
 the organization LiteLLM endpoint using Python standard-library HTTP; no
 LiteLLM Python package is required. Configure `LITELLM_API_BASE`,
@@ -1269,8 +1275,20 @@ JSON object response formatting.
 From the project root, run `make setup`, configure `.env`, then run
 `make run` (default `127.0.0.1:4040`; override with `make run PORT=8000`).
 The Makefile uses `uv` to create `.venv` and install `requirements.txt`; it
-creates `.env` from `.env.example` only when `.env` is absent. Configure `KNOWLEDGE_EXTRACTION_OPTIONS` and `KNOWLEDGE_EMBEDDING_MODELS` from
-organization registries because no corresponding API routes were supplied.
+creates `.env` from `.env.example` only when `.env` is absent. Extraction choices map to the six supplied request fields: `extract_headers`,
+`extract_footers`, `extract_footnotes`, `extract_tables`,
+`extract_hyperlinks`, and `extract_images`. Embedding options load through
+`GET /api/v1/knowledge/master/model` (configured by
+`KNOWLEDGE_API_EMBEDDING_MODELS_PATH`); the selected numeric model ID is emitted
+as a string in the create payload. The UI status note distinguishes a local
+`GET /api/capabilities` failure from Knowledge API failures and lists the
+backend GET routes it attempts. The final create request is previewed only.
+File IDs must be supplied from the real upload flow; these local PDF uploads
+are sent to Qwen for analysis and do not create Knowledge file records.
+The preview body mirrors the manual create schema: `file_id` (array of file ID
+and page-range objects), all six extraction booleans, `knowledge_name`,
+`operation: "create"`, `is_embedding`, `embedding_model_id` (string),
+`is_checker: false`, `strategy_id` (string), and `strategy_parameter` (object).
 This local adapter is planning-only: it does not create Knowledge records,
 perform enterprise user authorization, or poll processing status. Keep it
 bound to loopback; production use requires the organization's authenticated

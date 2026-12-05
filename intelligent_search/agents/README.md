@@ -17,10 +17,10 @@ JWT-authenticated client for the two chunking catalogue GET endpoints are
 included, but the following deployment-specific pieces must be connected
 before the full agent can run in the application:
 
-- `KnowledgeTools`: authorization, file profiling, live extraction/model
-  catalogues, Knowledge API submission, and job-status normalization. The
-  chunking catalogue client is implemented in `knowledge_catalogue.py`; wire
-  its response into the `KnowledgeTools` adapter.
+- `KnowledgeTools`: authorization, file profiling, Knowledge API submission,
+  and job-status normalization. `KnowledgeCatalogueClient` in
+  `knowledge_catalogue.py` fetches the live chunking and embedding model
+  catalogues. The local UI planning adapter wires these into the agent.
 - `KnowledgePlanner`: the model integration that returns a structured
   `ProcessingPlan`. `LiteLLMKnowledgePlanner` is included and sends JSON
   chat-completion requests directly to the organization's LiteLLM HTTP API.
@@ -42,6 +42,12 @@ and `/master/strategyParam`. Together these form
 `GET {origin}/api/v1/knowledge/master/strategyParam`. The API host/origin and
 JWT still need to be supplied in the deployment environment. The auth scheme
 defaults to `Bearer`.
+
+The embedding model catalogue route is configured by
+`KNOWLEDGE_API_EMBEDDING_MODELS_PATH`, currently `/master/model`, resulting in
+`GET {origin}/api/v1/knowledge/master/model`. The response supplies model IDs,
+names, dimensions, paths, and descriptions; the UI shows model names and puts
+the selected numeric `model_id` into the create request body as a string.
 
 These settings configure where to call. Do **not** put strategy records,
 parameter schemas, or their current values in `.env`; `KnowledgeCatalogueClient`

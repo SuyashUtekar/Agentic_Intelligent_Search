@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import uuid
 from typing import Any
 
@@ -22,6 +21,14 @@ load_env_file()
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 MAX_RENDERED_PAGES = 12
 FILES: dict[str, tuple[str, bytes, int]] = {}
+EXTRACTION_FIELDS = (
+    "extract_headers",
+    "extract_footers",
+    "extract_footnotes",
+    "extract_tables",
+    "extract_hyperlinks",
+    "extract_images",
+)
 
 
 class LocalPlanningTools(KnowledgeTools):
@@ -77,15 +84,13 @@ class LocalPlanningTools(KnowledgeTools):
         raise RuntimeError("Processing status is unavailable in planning-only mode.")
 
 
-def _json_env(name: str) -> list[str]:
-    raw = os.getenv(name, "[]")
-    try:
-        value = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise HTTPException(500, f"{name} must be a JSON array in .env.") from exc
-    if not isinstance(value, list) or any(not isinstance(item, str) or not item.strip() for item in value):
-        raise HTTPException(500, f"{name} must be a JSON array of non-empty strings.")
-    return value
+def _knowledge_api_calls(settings: KnowledgeApiSettings) -> list[str]:
+    api_root = f"{settings.origin}{settings.base_path}"
+    return [
+        f"GET {api_root}{settings.chunking_strategy_master_path}",
+        f"GET {api_root}{settings.chunking_strategy_params_path}",
+        f"GET {api_root}{settings.embedding_models_path or '<KNOWLEDGE_API_EMBEDDING_MODELS_PATH not configured>'}",
+    ]
 
 
 app = FastAPI(title="Intelligent Search Agent UI", docs_url=None, redoc_url=None)
@@ -99,14 +104,22 @@ def health() -> dict[str, str]:
 @app.get("/api/capabilities")
 def capabilities() -> dict[str, Any]:
     settings = KnowledgeApiSettings.from_env()
+    knowledge_calls = _knowledge_api_calls(settings)
     try:
-        schemas = KnowledgeCatalogueClient(settings).get_chunking_schemas()
+        catalogue = KnowledgeCatalogueClient(settings)
+        schemas = catalogue.get_chunking_schemas()
+        embedding_models = catalogue.fetch_embedding_models()
     except KnowledgeCatalogueError as exc:
-        raise HTTPException(502, str(exc)) from exc
+        raise HTTPException(502, {"message": str(exc), "requested_by_ui": "GET /api/capabilities",
+                                  "knowledge_api_calls": knowledge_calls}) from exc
     return {
         "strategies": list(schemas.values()),
-        "extraction_options": _json_env("KNOWLEDGE_EXTRACTION_OPTIONS"),
-        "embedding_models": _json_env("KNOWLEDGE_EMBEDDING_MODELS"),
+        "extraction_options": list(EXTRACTION_FIELDS),
+        "embedding_models": list(embedding_models),
+        "api_calls": {
+            "ui_to_local_backend": "GET /api/capabilities",
+            "knowledge_api": knowledge_calls,
+        },
     }
 
 
@@ -115,6 +128,7 @@ async def create_plan(
     knowledge_name: str = Form(...), objective: str = Form(...),
     page_ranges: str = Form(...), extraction_options: str = Form("[]"),
     is_embedding: bool = Form(False), embedding_model_id: str = Form(""),
+    knowledge_file_ids: str = Form(...),
     files: list[UploadFile] = File(...),
 ) -> dict[str, Any]:
     if not knowledge_name.strip() or not objective.strip() or not files:
@@ -122,21 +136,27 @@ async def create_plan(
     try:
         ranges = json.loads(page_ranges)
         selected_options = json.loads(extraction_options)
+        supplied_file_ids = json.loads(knowledge_file_ids)
     except json.JSONDecodeError as exc:
         raise HTTPException(400, "Page ranges and extraction options must be JSON.") from exc
-    if not isinstance(ranges, dict) or not isinstance(selected_options, list):
-        raise HTTPException(400, "Invalid page ranges or extraction options.")
+    if (not isinstance(ranges, dict) or not isinstance(selected_options, list)
+            or not isinstance(supplied_file_ids, list) or len(supplied_file_ids) != len(files)
+            or any(not isinstance(item, str) or not item.strip() for item in supplied_file_ids)):
+        raise HTTPException(400, "Invalid page ranges, extraction options, or Knowledge file IDs.")
     settings = KnowledgeApiSettings.from_env()
+    knowledge_calls = _knowledge_api_calls(settings)
     try:
-        schemas = KnowledgeCatalogueClient(settings).get_chunking_schemas()
+        catalogue = KnowledgeCatalogueClient(settings)
+        schemas = catalogue.get_chunking_schemas()
+        embedding_models = catalogue.fetch_embedding_models()
     except KnowledgeCatalogueError as exc:
-        raise HTTPException(502, str(exc)) from exc
-    allowed_options = frozenset(_json_env("KNOWLEDGE_EXTRACTION_OPTIONS"))
-    allowed_models = frozenset(_json_env("KNOWLEDGE_EMBEDDING_MODELS"))
-    if any(item not in allowed_options for item in selected_options):
-        raise HTTPException(400, "Selected extraction options are not in KNOWLEDGE_EXTRACTION_OPTIONS.")
+        raise HTTPException(502, {"message": str(exc), "knowledge_api_calls": knowledge_calls}) from exc
+    allowed_options = frozenset(EXTRACTION_FIELDS)
+    allowed_models = frozenset(str(model["model_id"]) for model in embedding_models)
+    if any(not isinstance(item, str) or item not in allowed_options for item in selected_options):
+        raise HTTPException(400, "Selected extraction options are not recognized.")
     if is_embedding and embedding_model_id not in allowed_models:
-        raise HTTPException(400, "Choose an embedding model listed in KNOWLEDGE_EMBEDDING_MODELS.")
+        raise HTTPException(400, "Choose an embedding model returned by GET /master/model.")
 
     file_ids: list[str] = []
     request_ranges: dict[str, tuple[int, int]] = {}
@@ -192,6 +212,20 @@ async def create_plan(
         for file_id in file_ids:
             FILES.pop(file_id, None)
     strategy = schemas[str(plan.chunking_strategy_id)]
+    request_body = {
+        "file_id": [
+            {"file_id": api_file_id, "start_page": page_range[0], "end_page": page_range[1]}
+            for api_file_id, page_range in zip(supplied_file_ids, request_ranges.values())
+        ],
+        **{field: bool(plan.extraction_options.get(field, False)) for field in EXTRACTION_FIELDS},
+        "knowledge_name": knowledge_name.strip(),
+        "operation": "create",
+        "is_embedding": plan.is_embedding,
+        "embedding_model_id": plan.embedding_model_id or "",
+        "is_checker": False,
+        "strategy_id": str(plan.chunking_strategy_id),
+        "strategy_parameter": dict(plan.chunking_parameters),
+    }
     return {
         "document_perspective": plan.document_perspective,
         "strategy_id": plan.chunking_strategy_id,
@@ -202,8 +236,10 @@ async def create_plan(
         "embedding_model_id": plan.embedding_model_id,
         "rationale": plan.rationale,
         "warnings": list(plan.warnings),
-        "verdict": "accepted",
-        "validation": {"agent_validation": "passed", "strategy_catalogue": "live API"},
+        "request_body": request_body,
+        "verdict": "request_body_ready",
+        "validation": {"agent_validation": "passed", "strategy_catalogue": "live API",
+                       "embedding_models": "live API"},
     }
 
 
