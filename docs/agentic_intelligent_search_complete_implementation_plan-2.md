@@ -1231,8 +1231,7 @@ requirements.
 Configure the API origin, base path, master endpoint path, parameter endpoint
 path, authentication settings and timeout through environment configuration
 (`.env` locally, secret manager/environment variables in managed deployments).
-The supplied base path is `/api/v1/knowledge`; the API host/origin and JWT
-remain to be provided. Keep these settings separate from capability data: the
+The configured origin is `https://knowledge-api-ai-platform-dev.apps.ocpvclidev.rebit.org.in` and the base path is `/api/v1/knowledge`; the JWT remains to be provided. Keep these settings separate from capability data: the
 strategy master and parameter values are fetched at runtime and must not be
 copied into `.env`. `KnowledgeCatalogueClient` implements these two GET calls,
 bearer-token authentication, JSON-array parsing, and a live schema keyed by
