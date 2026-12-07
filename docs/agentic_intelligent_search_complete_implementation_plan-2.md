@@ -1211,6 +1211,11 @@ before Qwen3.5 proposes a plan:
 | GET | `/master/strategy` | Array of `{strategy_id, strategy_name, strategy_description}` |
 | GET | `/master/strategyParam` | Array of `{strategy_id, params: [{param_id, param_name, value?}]}` |
 
+The file-upload API is `POST /api/v1/upload` under the configured origin. It
+accepts multipart form data with repeated `files` parts (the API schema calls
+this a `files` array of strings) and returns `status`, `results` containing
+`file_id`, `file_name`, and `file_ver_id`, plus per-file `failures`.
+
 The supplied strategy master currently contains IDs 1 Section-Wise, 2
 Paragraph, 3 Recursive, 5 Sliding-Window, 6 Fixed-Character, 7 Fixed-Token,
 8 CDTA, and 12 Entity. The catalogue adapter accepts positive IDs encoded as
@@ -1265,9 +1270,14 @@ HTTP 403 indicates an accepted credential may lack catalogue read permission.
 
 The local UI backend at `intelligent_search/web/app.py` serves its packaged page
 from `intelligent_search/web/index.html` at `/` and `/ui`, and exposes `GET /api/health`,
-`GET /api/capabilities`, and `POST /api/plan`. It loads the two live chunking
-catalogue routes, accepts PDF uploads for a bounded local planning request,
-renders the selected pages as images, and passes those images plus file
+`GET /api/capabilities`, `POST /api/upload`, and `POST /api/plan`. Selecting
+PDFs calls the local upload route, which forwards the files as repeated
+multipart `files` fields to `POST /api/v1/upload`. It returns the real
+`file_id`, `file_ver_id`, and a page count measured from each PDF. The UI sets
+page-range bounds from that measured count. Upload responses with per-file
+failures remain visible and block planning for those files. The plan endpoint
+then accepts the PDFs for multimodal analysis, renders the selected pages as
+images, and passes those images plus file
 metadata and capability schemas to the configured LiteLLM model. The planner
 returns a document perspective, strategy ID, parameters, extraction/embedding
 choices, rationale, and warnings; the Knowledge Processing Agent validates
@@ -1291,8 +1301,7 @@ creates `.env` from `.env.example` only when `.env` is absent. Extraction choice
 as a string in the create payload. The UI status note distinguishes a local
 `GET /api/capabilities` failure from Knowledge API failures and lists the
 backend GET routes it attempts. The final create request is previewed only.
-File IDs must be supplied from the real upload flow; these local PDF uploads
-are sent to Qwen for analysis and do not create Knowledge file records.
+The create-body preview uses the real file IDs returned by the upload API. The local plan request also sends the PDF bytes to Qwen for multimodal analysis.
 The preview body mirrors the manual create schema: `file_id` (array of file ID
 and page-range objects), all six extraction booleans, `knowledge_name`,
 `operation: "create"`, `is_embedding`, `embedding_model_id` (string),

@@ -35,7 +35,7 @@ source/configuration as the contract when adding adapters.
 
 Copy `.env.example` to `.env`, then set values from your deployment.
 `KnowledgeApiSettings.from_env()` reads the Knowledge API origin and base path,
-catalogue paths, authentication header/scheme/token, and request timeout. The
+catalogue and upload paths, authentication header/scheme/token, and request timeout. The
 configured origin is `https://knowledge-api-ai-platform-dev.apps.ocpvclidev.rebit.org.in` and the supplied base path is `/api/v1/knowledge`; relative paths are `/master/strategy`
 and `/master/strategyParam`. Together these form
 `GET https://knowledge-api-ai-platform-dev.apps.ocpvclidev.rebit.org.in/api/v1/knowledge/master/strategy` and
@@ -50,6 +50,10 @@ The embedding model catalogue route is configured by
 `GET https://knowledge-api-ai-platform-dev.apps.ocpvclidev.rebit.org.in/api/v1/knowledge/master/model`. The response supplies model IDs,
 names, dimensions, paths, and descriptions; the UI shows model names and puts
 the selected numeric `model_id` into the create request body as a string.
+
+Uploads use `KNOWLEDGE_API_UPLOAD_PATH` (default `/api/v1/upload`) directly
+under the configured origin. The UI backend sends repeated multipart `files`
+parts with the Knowledge JWT and parses `status`, `results`, and `failures`.
 
 These settings configure where to call. Do **not** put strategy records,
 parameter schemas, or their current values in `.env`; `KnowledgeCatalogueClient`

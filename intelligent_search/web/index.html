@@ -218,17 +218,17 @@
           <section class="panel" data-panel="0" aria-labelledby="source-title">
             <div class="panel-heading">
               <div class="panel-icon" aria-hidden="true">＋</div>
-              <div><h2 id="source-title">Add source files</h2><p>Choose PDF pages for agent analysis and enter each file ID returned by your Knowledge upload flow.</p></div>
+              <div><h2 id="source-title">Add source files</h2><p>Upload one or more PDFs to Knowledge, then choose a page range for each file.</p></div>
             </div>
             <div class="dropzone" id="dropzone">
               <div class="upload-icon" aria-hidden="true">↑</div>
               <div class="drop-title">Drag and drop PDF files here</div>
-              <p class="drop-copy">PDFs are sent to the local planning backend when you generate a plan.</p>
+              <p class="drop-copy">Selected PDFs are uploaded to the Knowledge API immediately.</p>
               <label class="button" for="file-picker">Browse files</label>
               <input class="file-input" id="file-picker" type="file" accept="application/pdf,.pdf" multiple aria-label="Choose PDF files">
             </div>
             <div class="file-list" id="file-list" aria-live="polite"></div>
-            <p class="hint" id="file-hint">No files selected yet. Add at least one PDF to continue. A real Knowledge file ID is required for the request preview.</p>
+            <p class="hint" id="file-hint">No files selected yet. Add at least one PDF to upload.</p>
           </section>
 
           <section class="panel" data-panel="1" aria-labelledby="setup-title" hidden>
@@ -335,12 +335,59 @@
       const toast = document.getElementById("toast");
       let currentStep = 0, toastTimer, capabilities = null, lastPlan = null, busy = false;
       function showToast(message) { toast.textContent=message; toast.classList.add("show"); clearTimeout(toastTimer); toastTimer=setTimeout(()=>toast.classList.remove("show"),3500); }
-      function addFiles(list) { for (const file of list) { if (!file.name.toLowerCase().endsWith(".pdf")) { showToast(`${file.name}: only PDF files are supported.`); continue; } if (!files.some(x=>x.name===file.name&&x.file.size===file.size)) files.push({name:file.name,file,from:1,to:1,knowledgeFileId:""}); } renderFiles(); }
+      async function addFiles(list) {
+        const added=[];
+        for(const file of list){
+          if(!file.name.toLowerCase().endsWith(".pdf")){showToast(`${file.name}: only PDF files are supported.`);continue;}
+          if(files.some(x=>x.name===file.name)){showToast(`${file.name}: duplicate file names are not allowed in one request.`);continue;}
+          const item={name:file.name,file,from:1,to:1,knowledgeFileId:"",fileVerId:"",pageCount:null,uploadState:"pending",uploadError:""};files.push(item);added.push(item);
+        }
+        renderFiles();filePicker.value="";
+        if(added.length)await uploadFiles(added);
+      }
+      async function uploadFiles(batch){
+        for(const f of batch){f.uploadState="uploading";f.uploadError="";}renderFiles();
+        const form=new FormData();for(const f of batch)form.append("files",f.file,f.name);
+        try{
+          const response=await fetch("/api/upload",{method:"POST",body:form});
+          const data=await response.json();
+          if(!response.ok)throw Error(typeof data.detail==="string"?data.detail:(data.detail?.message||"Knowledge upload failed."));
+          const resultsByName=new Map((data.results||[]).map(result=>[result.file_name,result]));
+          const failuresByName=new Map((data.failures||[]).map(failure=>[failure.file,failure.error]));
+          for(const f of batch){
+            const result=resultsByName.get(f.name);
+            if(result&&result.file_id&&result.file_ver_id&&Number.isInteger(result.page_count)&&result.page_count>0){
+              f.knowledgeFileId=result.file_id;f.fileVerId=result.file_ver_id;f.pageCount=result.page_count;f.uploadState="uploaded";f.from=Math.min(f.from,f.pageCount);f.to=Math.min(f.to,f.pageCount);
+            }else{f.uploadState="failed";f.uploadError=failuresByName.get(f.name)||"Upload response did not include file IDs and page count.";}
+          }
+          renderFiles();
+          const failed=batch.filter(f=>f.uploadState==="failed");
+          if(failed.length)showToast(`${failed.length} file upload${failed.length===1?"":"s"} failed; see the file row for details.`);
+          else showToast(`Uploaded ${batch.length} file${batch.length===1?"":"s"} to Knowledge.`);
+        }catch(error){for(const f of batch){f.uploadState="failed";f.uploadError=error.message;}renderFiles();showToast(`Upload failed: ${error.message}`);}
+      }
       function formatSize(n) { return n<1048576?`${Math.max(1,Math.round(n/1024))} KB`:`${(n/1048576).toFixed(1)} MB`; }
       function renderFiles() {
         fileList.replaceChildren();
-        for (const f of files) { const row=document.createElement("div"); row.className="file-row"; const main=document.createElement("div"); main.className="file-main"; const type=document.createElement("span"); type.className="file-type"; type.textContent="PDF"; const detail=document.createElement("div"); detail.style.minWidth="0"; const name=document.createElement("div"); name.className="file-name"; name.textContent=f.name; const size=document.createElement("div"); size.className="file-size"; size.textContent=formatSize(f.file.size); const idLabel=document.createElement("label");idLabel.className="file-size";idLabel.textContent="Knowledge file ID";const idInput=document.createElement("input");idInput.type="text";idInput.placeholder="Paste ID returned by Knowledge upload";idInput.value=f.knowledgeFileId;idInput.setAttribute("aria-label",`Knowledge file ID for ${f.name}`);idInput.style.width="100%";idInput.style.height="32px";idInput.style.marginTop="4px";idInput.addEventListener("input",()=>{f.knowledgeFileId=idInput.value;renderStep();}); detail.append(name,size,idLabel,idInput); main.append(type,detail); const range=document.createElement("div"); range.className="range-wrap"; range.append(document.createTextNode("Pages")); for(const k of ["from","to"]){const input=document.createElement("input");input.type="number";input.min="1";input.value=f[k];input.setAttribute("aria-label",`${k} page for ${f.name}`);input.addEventListener("input",()=>f[k]=Math.max(1,Number(input.value)||1));range.append(input);if(k==="from")range.append(document.createTextNode("–"));} const rm=document.createElement("button");rm.type="button";rm.className="remove-file";rm.textContent="×";rm.setAttribute("aria-label",`Remove ${f.name}`);rm.onclick=()=>{files.splice(files.indexOf(f),1);renderFiles();};row.append(main,range,rm);fileList.append(row); }
-        fileHint.textContent=files.length?`${files.length} PDF${files.length===1?"":"s"} selected · enter real Knowledge file IDs; up to 12 pages total per plan`:"No files selected yet. Add at least one PDF to continue. A real Knowledge file ID is required for the request preview.";
+        for(const f of files){
+          const row=document.createElement("div");row.className="file-row";
+          const main=document.createElement("div");main.className="file-main";
+          const type=document.createElement("span");type.className="file-type";type.textContent="PDF";
+          const detail=document.createElement("div");detail.style.minWidth="0";
+          const name=document.createElement("div");name.className="file-name";name.textContent=f.name;
+          const size=document.createElement("div");size.className="file-size";size.textContent=`${formatSize(f.file.size)} · ${f.uploadState}${f.pageCount?` · ${f.pageCount} pages`:""}`;
+          detail.append(name,size);
+          if(f.uploadState==="uploaded"){const ids=document.createElement("div");ids.className="file-size";ids.textContent=`file_id: ${f.knowledgeFileId} · version: ${f.fileVerId}`;detail.append(ids);}
+          if(f.uploadError){const error=document.createElement("div");error.className="file-size";error.style.color="var(--red)";error.textContent=f.uploadError;detail.append(error);}
+          main.append(type,detail);
+          const range=document.createElement("div");range.className="range-wrap";range.append(document.createTextNode("Pages"));
+          for(const k of ["from","to"]){const input=document.createElement("input");input.type="number";input.min="1";if(f.pageCount)input.max=String(f.pageCount);input.value=f[k];input.disabled=f.uploadState!=="uploaded";input.setAttribute("aria-label",`${k} page for ${f.name}`);input.addEventListener("input",()=>{f[k]=Math.max(1,Math.min(f.pageCount||1,Number(input.value)||1));renderStep();});range.append(input);if(k==="from")range.append(document.createTextNode("–"));}
+          const controls=document.createElement("div");controls.style.display="flex";controls.style.gap="4px";
+          if(f.uploadState==="failed"){const retry=document.createElement("button");retry.type="button";retry.className="remove-file";retry.textContent="↻";retry.title="Retry upload";retry.setAttribute("aria-label",`Retry upload ${f.name}`);retry.onclick=()=>uploadFiles([f]);controls.append(retry);}
+          const remove=document.createElement("button");remove.type="button";remove.className="remove-file";remove.textContent="×";remove.setAttribute("aria-label",`Remove ${f.name}`);remove.onclick=()=>{files.splice(files.indexOf(f),1);renderFiles();};controls.append(remove);
+          row.append(main,range,controls);fileList.append(row);
+        }
+        fileHint.textContent=files.length?`${files.length} PDF${files.length===1?"":"s"} · uploaded files show their real page count; page ranges cannot exceed it.`:"No files selected yet. Add at least one PDF to upload.";
         renderStep();
       }
       function renderCapabilities(data) {
@@ -351,14 +398,14 @@
         const select=document.getElementById("embedding-model");select.replaceChildren(new Option("Select an embedding model",""));for(const model of data.embedding_models){const option=new Option(`${model.model_name} (${model.dimensions} dimensions)`,String(model.model_id));option.title=model.model_description||"";select.add(option);}
         const strategies=data.strategies.map(x=>`${x.strategy_id}: ${x.strategy_name}`).join(" · ");document.querySelector(".catalogue-note").innerHTML="<strong>Live chunking catalogue</strong><br>Loaded from Knowledge API<br><span>"+escapeHtml(strategies)+"</span>";
         document.getElementById("connection-status").textContent="Backend connected";
-        document.getElementById("connection-note").textContent=`Status: connected. UI → ${data.api_calls.ui_to_local_backend}\nKnowledge API calls completed:\n${data.api_calls.knowledge_api.join("\n")}`;
+        document.getElementById("connection-note").textContent=`Status: connected. UI → ${data.api_calls.ui_to_local_backend}\nKnowledge API calls completed:\n${data.api_calls.knowledge_api.join("\n")}\nPDF upload endpoint: ${data.api_calls.upload_api}`;
       }
       function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));}
       async function loadCapabilities(){try{const r=await fetch("/api/capabilities");const d=await r.json();if(!r.ok){const info=typeof d.detail==="string"?{message:d.detail}:d.detail||{};document.getElementById("connection-status").textContent="Knowledge API unavailable";document.getElementById("connection-note").textContent=`Meaning: the local backend answered, but a Knowledge API capability request failed. The UI called GET /api/capabilities. Backend API calls (in order; later calls may not run after a failure):\n${(info.knowledge_api_calls||[]).join("\n")}\nDetails: ${info.message||"Unknown API error"}`;showToast("Knowledge API unavailable: see the request details above.");return;}renderCapabilities(d);}catch(e){document.getElementById("connection-status").textContent="Backend unavailable";document.getElementById("connection-note").textContent=`Meaning: the browser could not reach the local UI backend at GET /api/capabilities, so no Knowledge API requests were made. Start the app with make run. Details: ${e.message}`;showToast("Backend unavailable: see the request details above.");}}
-      function canContinue(){if(currentStep===0)return files.length>0&&files.every(f=>f.from<=f.to&&f.knowledgeFileId.trim());if(currentStep===1)return Boolean(document.getElementById("knowledge-name").value.trim()&&capabilities);if(currentStep===2)return Boolean(files.length&&capabilities&&!busy);return true;}
+      function canContinue(){if(currentStep===0)return files.length>0&&files.every(f=>f.uploadState==="uploaded"&&f.knowledgeFileId&&f.from<=f.to&&f.to<=f.pageCount);if(currentStep===1)return Boolean(document.getElementById("knowledge-name").value.trim()&&capabilities);if(currentStep===2)return Boolean(files.length&&capabilities&&!busy);return true;}
       function renderStep(){panels.forEach((p,i)=>p.hidden=i!==currentStep);tabs.forEach((t,i)=>{t.toggleAttribute("aria-current",i===currentStep);if(i===currentStep)t.setAttribute("aria-current","step");else t.removeAttribute("aria-current");t.classList.toggle("done",i<currentStep);});backButton.hidden=currentStep===0;nextButton.textContent=currentStep<2?"Continue":currentStep===2?(busy?"Generating…":"Generate plan"):"Back to setup";nextButton.disabled=!canContinue();footerNote.textContent=`Step ${currentStep+1} of 4 · ${steps[currentStep]}`;}
       function renderPlan(plan){lastPlan=plan;document.getElementById("proposal-placeholder").hidden=true;const box=document.getElementById("proposal-content");box.hidden=false;box.replaceChildren();const add=(label,value)=>{const l=document.createElement("div");l.className="proposal-label";l.textContent=label;const v=document.createElement("p");v.className="perspective";v.textContent=value;box.append(l,v);};add("Document perspective",plan.document_perspective);add("Chunking strategy",`${plan.strategy_name} (ID ${plan.strategy_id})`);const params=document.createElement("div");params.className="param-list";const entries=Object.entries(plan.chunking_parameters);if(!entries.length){const x=document.createElement("p");x.className="hint";x.textContent="No parameters were returned for this strategy.";params.append(x);}for(const [k,v] of entries){const row=document.createElement("div");row.className="param-row";const a=document.createElement("span");a.textContent=k;const b=document.createElement("code");b.textContent=JSON.stringify(v);row.append(a,b);params.append(row);}box.append(params);add("Agent rationale",plan.rationale);if(plan.warnings.length)add("Warnings",plan.warnings.join(" · "));const bodyTitle=document.createElement("div");bodyTitle.className="proposal-label";bodyTitle.textContent="Knowledge creation request body (not submitted)";const body=document.createElement("pre");body.className="request-json";body.textContent=JSON.stringify(plan.request_body,null,2);box.append(bodyTitle,body);document.getElementById("plan-validation").textContent="Passed";document.getElementById("plan-validation").className="pass";document.getElementById("catalogue-validation").textContent="Live APIs";document.getElementById("catalogue-validation").className="pass";document.getElementById("plan-verdict").textContent="Request body ready · not submitted";const review=document.getElementById("review-plan");review.replaceChildren();const reviewBody=document.createElement("pre");reviewBody.className="request-json";reviewBody.textContent=JSON.stringify(plan.request_body,null,2);review.append(reviewBody);}
-      async function generatePlan(){if(!capabilities){showToast("Live backend capabilities are not available.");return;}if(files.some(f=>!f.knowledgeFileId.trim())){showToast("Enter a real Knowledge file ID for each PDF.");return;}busy=true;renderStep();document.querySelectorAll(".timeline-item").forEach((x,i)=>x.classList.toggle(i===3?"active":"complete",true));const form=new FormData();form.set("knowledge_name",document.getElementById("knowledge-name").value.trim());form.set("objective",document.getElementById("planning-objective").value.trim()||"Analyze the documents and recommend their perspective and chunking strategy.");form.set("page_ranges",JSON.stringify(Object.fromEntries(files.map(f=>[f.name,[f.from,f.to]]))));form.set("knowledge_file_ids",JSON.stringify(files.map(f=>f.knowledgeFileId.trim())));form.set("extraction_options",JSON.stringify([...document.querySelectorAll('input[name="extract"]:checked')].map(x=>x.value)));const emb=document.getElementById("embedding-toggle").checked;form.set("is_embedding",String(emb));form.set("embedding_model_id",emb?document.getElementById("embedding-model").value:"");for(const f of files)form.append("files",f.file,f.name);try{const response=await fetch("/api/plan",{method:"POST",body:form});const data=await response.json();if(!response.ok)throw Error(typeof data.detail==="string"?data.detail:(data.detail?.message||"Agent planning failed."));renderPlan(data);currentStep=3;showToast("Knowledge request body created and validated.");}catch(e){showToast(e.message);}finally{busy=false;renderStep();}}
+      async function generatePlan(){if(!capabilities){showToast("Live backend capabilities are not available.");return;}if(files.some(f=>f.uploadState!=="uploaded"||!f.knowledgeFileId)){showToast("Wait for each PDF to upload successfully.");return;}busy=true;renderStep();document.querySelectorAll(".timeline-item").forEach((x,i)=>x.classList.toggle(i===3?"active":"complete",true));const form=new FormData();form.set("knowledge_name",document.getElementById("knowledge-name").value.trim());form.set("objective",document.getElementById("planning-objective").value.trim()||"Analyze the documents and recommend their perspective and chunking strategy.");form.set("page_ranges",JSON.stringify(Object.fromEntries(files.map(f=>[f.name,[f.from,f.to]]))));form.set("knowledge_file_ids",JSON.stringify(files.map(f=>f.knowledgeFileId)));form.set("extraction_options",JSON.stringify([...document.querySelectorAll('input[name="extract"]:checked')].map(x=>x.value)));const emb=document.getElementById("embedding-toggle").checked;form.set("is_embedding",String(emb));form.set("embedding_model_id",emb?document.getElementById("embedding-model").value:"");for(const f of files)form.append("files",f.file,f.name);try{const response=await fetch("/api/plan",{method:"POST",body:form});const data=await response.json();if(!response.ok)throw Error(typeof data.detail==="string"?data.detail:(data.detail?.message||"Agent planning failed."));renderPlan(data);currentStep=3;showToast("Knowledge request body created and validated.");}catch(e){showToast(e.message);}finally{busy=false;renderStep();}}
       filePicker.addEventListener("change",e=>addFiles([...e.target.files]));for(const n of ["dragenter","dragover"])dropzone.addEventListener(n,e=>{e.preventDefault();dropzone.classList.add("dragover");});for(const n of ["dragleave","drop"])dropzone.addEventListener(n,e=>{e.preventDefault();dropzone.classList.remove("dragover");});dropzone.addEventListener("drop",e=>addFiles([...e.dataTransfer.files]));
       document.getElementById("embedding-toggle").addEventListener("change",e=>{document.getElementById("model-field").hidden=!e.target.checked;renderStep();});document.getElementById("knowledge-name").addEventListener("input",renderStep);
       tabs.forEach(t=>t.addEventListener("click",()=>{const target=Number(t.dataset.step);if(target<=currentStep+1){currentStep=target;renderStep();}}));backButton.addEventListener("click",()=>{currentStep=Math.max(0,currentStep-1);renderStep();});nextButton.addEventListener("click",async()=>{if(currentStep===0){if(files.some(f=>f.from>f.to)){showToast("Each range must start at or before its last page.");return;}currentStep=1;}else if(currentStep===1){if(document.getElementById("embedding-toggle").checked&&!document.getElementById("embedding-model").value){showToast("Select a configured embedding model, or turn embeddings off.");return;}currentStep=2;}else if(currentStep===2){await generatePlan();return;}else{currentStep=1;}renderStep();});

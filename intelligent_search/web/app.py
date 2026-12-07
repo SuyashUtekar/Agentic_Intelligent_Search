@@ -15,6 +15,7 @@ from ..agents.knowledge_processing import (
     FileProfile, KnowledgeRequest, KnowledgeTools, PlanValidationError,
 )
 from ..agents.factory import build_knowledge_processing_agent
+from ..knowledge_upload import KnowledgeUploadClient, KnowledgeUploadError
 from ..settings import KnowledgeApiSettings, PROJECT_ROOT, load_env_file
 
 load_env_file()
@@ -93,6 +94,10 @@ def _knowledge_api_calls(settings: KnowledgeApiSettings) -> list[str]:
     ]
 
 
+def _upload_api_call(settings: KnowledgeApiSettings) -> str:
+    return f"POST {settings.origin}/{settings.upload_path.lstrip('/')}"
+
+
 app = FastAPI(title="Intelligent Search Agent UI", docs_url=None, redoc_url=None)
 
 
@@ -119,7 +124,53 @@ def capabilities() -> dict[str, Any]:
         "api_calls": {
             "ui_to_local_backend": "GET /api/capabilities",
             "knowledge_api": knowledge_calls,
+            "upload_api": _upload_api_call(settings),
         },
+    }
+
+
+@app.post("/api/upload")
+async def upload_source_files(files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    """Validate PDFs, forward them to Knowledge API, and return real IDs/page counts."""
+    if not files:
+        raise HTTPException(400, "Select at least one PDF to upload.")
+    payloads: list[tuple[str, bytes]] = []
+    page_counts: dict[str, int] = {}
+    total_bytes = 0
+    for upload in files:
+        filename = upload.filename or ""
+        if not filename.lower().endswith(".pdf"):
+            raise HTTPException(400, f"Only PDF files are supported: {filename or 'unnamed file'}.")
+        content = await upload.read(MAX_UPLOAD_BYTES + 1)
+        total_bytes += len(content)
+        if len(content) > MAX_UPLOAD_BYTES or total_bytes > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, "The combined PDF upload must be 25 MB or smaller.")
+        try:
+            with fitz.open(stream=content, filetype="pdf") as document:
+                page_count = document.page_count
+                if page_count < 1:
+                    raise ValueError("PDF has no pages")
+        except Exception as exc:
+            raise HTTPException(400, f"Could not read PDF {filename}.") from exc
+        payloads.append((filename, content))
+        page_counts[filename] = page_count
+
+    settings = KnowledgeApiSettings.from_env()
+    upload_call = _upload_api_call(settings)
+    try:
+        response = KnowledgeUploadClient(settings).upload(payloads)
+    except KnowledgeUploadError as exc:
+        raise HTTPException(502, {"message": str(exc), "knowledge_api_call": upload_call}) from exc
+    return {
+        "status": response.status,
+        "results": [
+            {"file_id": item.file_id, "file_name": item.file_name,
+             "file_ver_id": item.file_ver_id,
+             "page_count": page_counts.get(item.file_name)}
+            for item in response.results
+        ],
+        "failures": [{"file": item.file, "error": item.error} for item in response.failures],
+        "api_call": upload_call,
     }
 
 
