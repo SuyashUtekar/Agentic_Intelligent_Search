@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from typing import Any, Mapping
 from urllib.error import HTTPError, URLError
@@ -32,7 +33,9 @@ class KnowledgeCatalogueClient:
         catalogue = self.fetch_chunking_catalogue()
         params_by_strategy: dict[int, list[dict[str, Any]]] = {}
         for row in catalogue.strategy_params:
-            strategy_id = self._positive_int(row.get("strategy_id"), "strategy_id")
+            strategy_id = self._positive_int(
+                row.get("strategy_id"), "strategyParam response strategy_id"
+            )
             params = row.get("params")
             if not isinstance(params, list):
                 raise KnowledgeCatalogueError("Strategy parameter 'params' must be an array.")
@@ -43,7 +46,9 @@ class KnowledgeCatalogueClient:
         schemas: dict[str, dict[str, Any]] = {}
         strategy_ids: set[int] = set()
         for strategy in catalogue.strategies:
-            strategy_id = self._positive_int(strategy.get("strategy_id"), "strategy_id")
+            strategy_id = self._positive_int(
+                strategy.get("strategy_id"), "strategy master response strategy_id"
+            )
             if strategy_id in strategy_ids:
                 raise KnowledgeCatalogueError("Duplicate strategy_id in master response.")
             strategy_ids.add(strategy_id)
@@ -58,7 +63,9 @@ class KnowledgeCatalogueClient:
             for param in params_by_strategy.get(strategy_id, []):
                 if not isinstance(param, dict):
                     raise KnowledgeCatalogueError("Each strategy param must be an object.")
-                param_id = self._positive_int(param.get("param_id"), "param_id")
+                param_id = self._positive_int(
+                    param.get("param_id"), "strategyParam response param_id"
+                )
                 param_name = param.get("param_name")
                 if not isinstance(param_name, str) or not param_name.strip():
                     raise KnowledgeCatalogueError("Each param needs a param_name.")
@@ -111,7 +118,9 @@ class KnowledgeCatalogueClient:
         model_ids: set[int] = set()
         parsed: list[Mapping[str, Any]] = []
         for row in rows:
-            model_id = self._positive_int(row.get("model_id"), "model_id")
+            model_id = self._positive_int(
+                row.get("model_id"), "embedding model response model_id"
+            )
             if model_id in model_ids:
                 raise KnowledgeCatalogueError("Duplicate model_id in embedding model response.")
             model_ids.add(model_id)
@@ -214,6 +223,14 @@ class KnowledgeCatalogueClient:
 
     @staticmethod
     def _positive_int(value: Any, field: str) -> int:
-        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
-            raise KnowledgeCatalogueError(f"{field} must be a positive integer.")
+        if isinstance(value, bool):
+            raise KnowledgeCatalogueError(f"{field} must be a positive integer, not a boolean.")
+        if isinstance(value, str) and value.strip().isdecimal():
+            value = int(value.strip())
+        elif isinstance(value, float) and math.isfinite(value) and value.is_integer():
+            value = int(value)
+        if not isinstance(value, int) or value <= 0:
+            raise KnowledgeCatalogueError(
+                f"{field} must be a positive integer; received {type(value).__name__}."
+            )
         return value

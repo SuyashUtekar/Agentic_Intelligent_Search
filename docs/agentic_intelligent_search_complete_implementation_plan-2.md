@@ -1213,7 +1213,10 @@ before Qwen3.5 proposes a plan:
 
 The supplied strategy master currently contains IDs 1 Section-Wise, 2
 Paragraph, 3 Recursive, 5 Sliding-Window, 6 Fixed-Character, 7 Fixed-Token,
-8 CDTA, and 12 Entity. The embedding model GET route is `/master/model` under the same base path. Its
+8 CDTA, and 12 Entity. The catalogue adapter accepts positive IDs encoded as
+JSON integers, digit-only strings, or finite whole-number floats and normalizes them to integers internally;
+booleans, decimal strings, and non-positive values are rejected with the
+response field identified. The embedding model GET route is `/master/model` under the same base path. Its
 response is an array of `{model_id, model_name, dimensions, model_path,
 model_description}`. The UI loads this catalogue live; the selected numeric ID
 is serialized as a string because `embedding_model_id` in the create body is a

@@ -56,6 +56,8 @@ parameter schemas, or their current values in `.env`; `KnowledgeCatalogueClient`
 fetches both JSON arrays and derives the strategy/parameter allowlist at runtime.
 The planner must select an exact integer `strategy_id` from the returned master
 and use parameter names and enum values from the matching parameter response.
+The adapter normalizes positive numeric IDs whether the API encodes them as JSON
+integers, digit-only strings, or finite whole-number floats, and reports the response field for invalid IDs.
 The API response does not specify parameter types, requiredness, or numeric
 ranges, so the client does not invent those constraints. The catalogue client
 is not yet wired to a deployment-specific `KnowledgeTools` adapter or the rest
