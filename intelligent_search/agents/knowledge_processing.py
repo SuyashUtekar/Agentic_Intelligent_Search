@@ -194,6 +194,42 @@ class KnowledgeProcessingAgent:
         )
         return proposed
 
+    def build_create_request_body(self, request: KnowledgeRequest,
+                                  plan: ProcessingPlan) -> dict[str, object]:
+        """Build the reviewable Knowledge create contract from a validated plan."""
+        self._validate_request(request)
+        schemas = self._tools.get_chunking_schemas()
+        context = PlanningContext(
+            profiles=(),
+            extraction_options=self._tools.get_extraction_options(),
+            chunking_schemas=schemas,
+            embedding_models=self._tools.get_approved_embedding_models(),
+            constraints=request.constraints,
+        )
+        self._validate_plan(plan, context)
+        self._tools.validate_chunking_parameters(
+            plan.chunking_strategy_id,
+            plan.chunking_parameters,
+            schemas[str(plan.chunking_strategy_id)],
+        )
+        return {
+            "file_id": [
+                {"file_id": file_id,
+                 "start_page": request.page_ranges[file_id][0],
+                 "end_page": request.page_ranges[file_id][1]}
+                for file_id in request.file_ids
+            ],
+            **{field: bool(plan.extraction_options.get(field, False))
+               for field in context.extraction_options},
+            "knowledge_name": request.knowledge_name,
+            "operation": "create",
+            "is_embedding": plan.is_embedding,
+            "embedding_model_id": plan.embedding_model_id or "",
+            "is_checker": False,
+            "strategy_id": str(plan.chunking_strategy_id),
+            "strategy_parameter": dict(plan.chunking_parameters),
+        }
+
     def submit(self, request: KnowledgeRequest, plan: ProcessingPlan,
                idempotency_key: str) -> KnowledgeSubmission:
         """Revalidate and submit through the Knowledge API adapter."""
@@ -278,8 +314,8 @@ class KnowledgeProcessingAgent:
             raise PlanValidationError("User and project scope are required.")
         if not request.file_ids or len(set(request.file_ids)) != len(request.file_ids):
             raise PlanValidationError("Provide unique source file IDs.")
-        if set(request.page_ranges) - set(request.file_ids):
-            raise PlanValidationError("Page ranges may only reference selected files.")
+        if set(request.page_ranges) != set(request.file_ids):
+            raise PlanValidationError("Provide a page range for every selected source file.")
         for file_id, page_range in request.page_ranges.items():
             if (len(page_range) != 2 or page_range[0] < 1
                     or page_range[1] < page_range[0]):

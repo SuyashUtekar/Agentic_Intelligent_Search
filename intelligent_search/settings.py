@@ -68,7 +68,8 @@ class KnowledgeApiSettings:
     chunking_strategy_master_path: str
     chunking_strategy_params_path: str
     embedding_models_path: str = ""
-    upload_path: str = "/api/v1/upload"
+    upload_path: str = "/api/v1/knowledge/files/upload"
+    download_path_template: str = "/api/v1/knowledge/files/download/{file_id}"
     timeout_seconds: float = 30.0
     auth_header: str = "Authorization"
     auth_scheme: str = "Bearer"
@@ -95,7 +96,11 @@ class KnowledgeApiSettings:
             embedding_models_path=os.getenv(
                 "KNOWLEDGE_API_EMBEDDING_MODELS_PATH", ""
             ).strip(),
-            upload_path=os.getenv("KNOWLEDGE_API_UPLOAD_PATH", "/api/v1/upload").strip(),
+            upload_path=os.getenv("KNOWLEDGE_API_UPLOAD_PATH", "/api/v1/knowledge/files/upload").strip(),
+            download_path_template=os.getenv(
+                "KNOWLEDGE_API_DOWNLOAD_PATH_TEMPLATE",
+                "/api/v1/knowledge/files/download/{file_id}",
+            ).strip(),
             timeout_seconds=timeout,
             auth_header=os.getenv("KNOWLEDGE_API_AUTH_HEADER", "Authorization").strip(),
             auth_scheme=os.getenv("KNOWLEDGE_API_AUTH_SCHEME", "Bearer").strip(),

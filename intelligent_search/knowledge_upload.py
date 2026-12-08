@@ -34,6 +34,7 @@ class UploadResult:
     status: str
     results: tuple[UploadedFile, ...]
     failures: tuple[UploadFailure, ...]
+    message: str = ""
 
 
 class KnowledgeUploadClient:
@@ -103,12 +104,37 @@ class KnowledgeUploadClient:
     @staticmethod
     def _parse_response(payload: Any) -> UploadResult:
         if not isinstance(payload, dict):
-            raise KnowledgeUploadError("Knowledge upload response must be a JSON object.")
+            raise KnowledgeUploadError(
+                "Knowledge upload response must be a JSON object; "
+                f"received {type(payload).__name__}."
+            )
+        # Some API gateways wrap all or part of the documented body in `data`.
+        wrapped = payload.get("data")
+        if isinstance(wrapped, dict) and {"status", "results", "failures"}.intersection(wrapped):
+            payload = {**payload, **wrapped}
         status = payload.get("status")
         results = payload.get("results")
         failures = payload.get("failures")
-        if not isinstance(status, str) or not isinstance(results, list) or not isinstance(failures, list):
-            raise KnowledgeUploadError("Knowledge upload response is missing status, results, or failures.")
+        message = payload.get("message", "")
+        if failures is None and status == "success" and isinstance(results, list):
+            failures = []
+        invalid_fields = []
+        if not isinstance(status, str):
+            invalid_fields.append(f"status ({type(status).__name__})")
+        if not isinstance(results, list):
+            invalid_fields.append(f"results ({type(results).__name__})")
+        if not isinstance(failures, list):
+            invalid_fields.append(f"failures ({type(failures).__name__})")
+        if not isinstance(message, str):
+            invalid_fields.append(f"message ({type(message).__name__})")
+        if invalid_fields:
+            keys = ", ".join(sorted(str(key) for key in payload.keys())) or "none"
+            raise KnowledgeUploadError(
+                "Knowledge upload response shape mismatch. Expected top-level "
+                "status (string), results (array), failures (array); invalid/missing: "
+                + ", ".join(invalid_fields)
+                + f". Available response keys: {keys}."
+            )
 
         parsed_results: list[UploadedFile] = []
         for row in results:
@@ -130,4 +156,4 @@ class KnowledgeUploadClient:
             if not isinstance(filename, str) or not isinstance(error, str):
                 raise KnowledgeUploadError("Upload failures need string file and error values.")
             parsed_failures.append(UploadFailure(filename, error))
-        return UploadResult(status, tuple(parsed_results), tuple(parsed_failures))
+        return UploadResult(status, tuple(parsed_results), tuple(parsed_failures), message)

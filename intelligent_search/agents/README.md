@@ -5,6 +5,13 @@ Processing Agent. It makes bounded, context-dependent planning decisions,
 validates them against trusted capability data, submits through a Knowledge
 API adapter, and assesses one normalized processing-job snapshot at a time.
 
+The local UI flow is routed through `OrchestratorAgent`: it creates a
+workflow task, delegates to the Knowledge Processing Agent, and records the
+task lifecycle in the SQLite `WorkflowStore`. The Knowledge Processing Agent
+profiles downloaded source files, plans with LiteLLM, validates the proposal,
+and builds the reviewable Knowledge create body. The local flow stops before
+submission because the create endpoint contract has not been supplied.
+
 The agent does **not** perform PDF extraction, chunking, visual processing,
 consolidation, embedding, or Kafka work itself. The existing Knowledge API and
 five-processor pipeline remain the execution system.
@@ -51,9 +58,14 @@ The embedding model catalogue route is configured by
 names, dimensions, paths, and descriptions; the UI shows model names and puts
 the selected numeric `model_id` into the create request body as a string.
 
-Uploads use `KNOWLEDGE_API_UPLOAD_PATH` (default `/api/v1/upload`) directly
+Uploads use `KNOWLEDGE_API_UPLOAD_PATH` (default `/api/v1/knowledge/files/upload`) directly
 under the configured origin. The UI backend sends repeated multipart `files`
 parts with the Knowledge JWT and parses `status`, `results`, and `failures`.
+Planning downloads each stored document through
+`KNOWLEDGE_API_DOWNLOAD_PATH_TEMPLATE` (default
+`/api/v1/knowledge/files/download/{file_id}`) with the same JWT. The PDF bytes
+are validated and rendered for multimodal LiteLLM analysis; the browser sends
+only file IDs and page ranges during planning.
 
 These settings configure where to call. Do **not** put strategy records,
 parameter schemas, or their current values in `.env`; `KnowledgeCatalogueClient`

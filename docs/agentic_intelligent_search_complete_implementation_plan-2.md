@@ -338,11 +338,9 @@ inputs, and adds a reviewable agent-planning stage:
 
 The interface must distinguish the model's recommendation from the
 deterministic validation verdict and show when a human decision is required.
-The current standalone UI is disconnected: it shows pending states and does
-not load mock catalogue data, fabricate plans/verdicts, upload files, or call
-Qwen, Knowledge APIs or Structure Validation. Production UI wiring must use
-authenticated backend task/status APIs and must not call these services
-directly from browser code.
+The current local UI is connected to upload, capability, download and
+LiteLLM planning APIs. It displays a reviewable plan and body, but does not
+submit knowledge creation or call Structure Validation yet.
 
 ### Inputs
 
@@ -1211,10 +1209,22 @@ before Qwen3.5 proposes a plan:
 | GET | `/master/strategy` | Array of `{strategy_id, strategy_name, strategy_description}` |
 | GET | `/master/strategyParam` | Array of `{strategy_id, params: [{param_id, param_name, value?}]}` |
 
-The file-upload API is `POST /api/v1/upload` under the configured origin. It
+The file-upload API is `POST /api/v1/knowledge/files/upload` under the configured origin. It
 accepts multipart form data with repeated `files` parts (the API schema calls
-this a `files` array of strings) and returns `status`, `results` containing
-`file_id`, `file_name`, and `file_ver_id`, plus per-file `failures`.
+this a `files` array of strings) and returns `status`, optional `message`, `results` containing `file_id`,
+`file_name`, and `file_ver_id`, plus per-file `failures` when present. A
+success response with `status: "success"` and `results` may omit `failures`;
+the client treats that as an empty failure list.
+
+After upload, planning downloads each stored document using
+`GET /api/v1/knowledge/files/download/{fileId}`. Configure
+`KNOWLEDGE_API_DOWNLOAD_PATH_TEMPLATE` (default
+`/api/v1/knowledge/files/download/{file_id}`). The backend authenticates this
+request with the Knowledge JWT, validates the PDF, checks the selected page
+range against the downloaded document's actual page count, and renders those
+pages for multimodal analysis. The browser sends only the returned file IDs,
+page ranges, and configuration to `POST /api/plan`; it does not resend PDF
+bytes after upload.
 
 The supplied strategy master currently contains IDs 1 Section-Wise, 2
 Paragraph, 3 Recursive, 5 Sliding-Window, 6 Fixed-Character, 7 Fixed-Token,
@@ -1270,19 +1280,37 @@ HTTP 403 indicates an accepted credential may lack catalogue read permission.
 
 The local UI backend at `intelligent_search/web/app.py` serves its packaged page
 from `intelligent_search/web/index.html` at `/` and `/ui`, and exposes `GET /api/health`,
-`GET /api/capabilities`, `POST /api/upload`, and `POST /api/plan`. Selecting
+`GET /api/capabilities`, `POST /api/upload`, `POST /api/plan`, and
+`GET /api/tasks/{task_id}`. Selecting
 PDFs calls the local upload route, which forwards the files as repeated
-multipart `files` fields to `POST /api/v1/upload`. It returns the real
+multipart `files` fields to `POST /api/v1/knowledge/files/upload`. It returns the real
 `file_id`, `file_ver_id`, and a page count measured from each PDF. The UI sets
 page-range bounds from that measured count. Upload responses with per-file
-failures remain visible and block planning for those files. The plan endpoint
-then accepts the PDFs for multimodal analysis, renders the selected pages as
-images, and passes those images plus file
+failures remain visible and block planning for those files. The response parser
+accepts the actual successful response (including an omitted `failures` array)
+or a gateway `data` wrapper; shape
+errors identify missing fields and available key names without printing file IDs.
+The plan endpoint accepts the Knowledge file IDs and page ranges, downloads the
+stored PDFs through the authenticated file-download API, renders the selected
+pages as images, and passes those images plus file
 metadata and capability schemas to the configured LiteLLM model. The planner
 returns a document perspective, strategy ID, parameters, extraction/embedding
 choices, rationale, and warnings; the Knowledge Processing Agent validates
 those values before the UI displays the generated request body. User-selected
 extraction and embedding settings are enforced as constraints.
+The request enters `OrchestratorAgent`, which records a task in the local
+SQLite workflow store, delegates the planning task to
+`KnowledgeProcessingAgent`, and records `received`, `delegated`,
+`in_progress`, `plan_ready`, or `failed` state. The returned task ID is shown
+in the UI and can be queried through `GET /api/tasks/{task_id}`. The default
+store is `.local/workflows.sqlite3`, configurable with
+`AGENTIC_WORKFLOW_DB_PATH`; `.local/` is ignored by Git and excluded from the
+project ZIP. This local store demonstrates lifecycle state and is not a
+replacement for the production durable orchestration store or Oracle schema.
+The Knowledge Processing Agent also builds and revalidates the final create
+request body from its plan and the live catalogue. It remains a review-only
+preview: the create endpoint and processing status contract have not been
+provided, so no knowledge creation or processor dispatch occurs.
 The planner sends OpenAI-compatible chat-completion HTTP requests directly to
 the organization LiteLLM endpoint using Python standard-library HTTP; no
 LiteLLM Python package is required. Configure `LITELLM_API_BASE`,
@@ -1301,7 +1329,7 @@ creates `.env` from `.env.example` only when `.env` is absent. Extraction choice
 as a string in the create payload. The UI status note distinguishes a local
 `GET /api/capabilities` failure from Knowledge API failures and lists the
 backend GET routes it attempts. The final create request is previewed only.
-The create-body preview uses the real file IDs returned by the upload API. The local plan request also sends the PDF bytes to Qwen for multimodal analysis.
+The create-body preview uses the real file IDs returned by the upload API. The local plan request sends only those IDs and page ranges; the backend fetches the stored PDF bytes from Knowledge for multimodal analysis.
 The preview body mirrors the manual create schema: `file_id` (array of file ID
 and page-range objects), all six extraction booleans, `knowledge_name`,
 `operation: "create"`, `is_embedding`, `embedding_model_id` (string),
