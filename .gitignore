@@ -1,6 +1,5 @@
 .env
-.venv/
 .local/
+.venv/
 __pycache__/
 *.py[cod]
-Intelligent_Search_Agentic_Flow.zip

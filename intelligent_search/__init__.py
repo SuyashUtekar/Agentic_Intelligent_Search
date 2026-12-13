@@ -1,1 +1,1 @@
-"""Intelligent Search application extensions."""
+"""Agentic Intelligent Search application package."""

@@ -8,6 +8,13 @@ by a shared Agentic Orchestration Layer.
 **Status:** Proposed architecture and implementation plan, aligned to the confirmed current Knowledge processing sequence.
 **Date:** 4 December 2026.
 
+> **Implementation plan precedence:** The newer
+> [`stepwise implementation plan`](agentic_intelligent_search_stepwise_implementation_plan.md)
+> is the execution guide and currently specifies six logical agents, including
+> one Knowledge Validation Agent. The seven-agent architecture below is an
+> earlier proposal retained for reference; do not use its separate Knowledge
+> Quality and Checker agents as the current implementation target.
+
 ---
 
 ## 1. Executive Summary
@@ -295,11 +302,11 @@ uploaded source documents.
 - Select a compatible, approved embedding model when enabled.
 - Create a processing plan with dependencies and expected outputs.
 - Submit the validated knowledge-creation request through the Knowledge API; the API creates the knowledge record and initiates the processing job.
-- Invoke and coordinate the existing five-processor pipeline through controlled tools; do not replace the deterministic processors with agent reasoning.
+- Submit work through the Knowledge API. The Knowledge API owns job creation and dispatch of the existing five-processor pipeline; agents observe it only through the Knowledge job/status APIs.
 - Treat PDFLens as an external extraction service invoked by the Data Extractor, not as a Kafka processor.
-- Wait for both Chunking and Visual Intelligence branches to complete before Data Consolidator proceeds.
-- Invoke/monitor Embedding Processor only when `is_embedding=true`; otherwise record an explicit skipped/not-required state.
-- Monitor job and processor status.
+- Let the Knowledge API and existing pipeline enforce the Chunking/Visual Intelligence join before Data Consolidator proceeds.
+- Set the requested `is_embedding` configuration; the Knowledge API/pipeline runs or skips embedding accordingly.
+- Observe job and any exposed processor status only through Knowledge job/status APIs.
 - Handle recoverable errors through bounded retries or approved
   alternatives.
 - Hand artifacts to the Knowledge Quality Agent and Checker Agent.
@@ -318,6 +325,36 @@ uploaded source documents.
 Strategy selection should depend on document structure, intended
 retrieval use case, evaluation evidence, cost and operational
 constraints. No strategy should be assumed universally best.
+
+### Reusable Knowledge configuration templates
+
+The Knowledge API provides a template resource for saving reusable
+configuration presets:
+
+- `POST /api/v1/knowledge/template` saves a named configuration.
+- `GET /api/v1/knowledge/template` lists templates; `GET
+  /api/v1/knowledge/template/{templateId}` retrieves one.
+- `PUT` and `DELETE /api/v1/knowledge/template/{templateId}` update or delete
+  a template.
+
+A template stores extraction, chunking, embedding, checker, and operation
+settings. It does not store a knowledge name, source file IDs, or page ranges.
+To reuse it, the application loads the template, lets the user review its
+settings, and combines those settings with the current files and knowledge
+name to create a normal knowledge request. There is no separate apply-template
+endpoint in the supplied OpenAPI.
+
+Template save/update/delete are explicit user-directed side effects. The
+Knowledge Processing Agent may read a user-selected template and treat its
+settings as constraints; it should not save or modify templates without an
+explicit user request. Revalidate strategy parameters and embedding models
+against current catalogues when a saved template is used.
+
+The current OpenAPI omits `extract_footnotes` from both template payload
+schemas, despite that flag being part of knowledge creation. Template success
+response schemas are also empty, so the template ID and retrieval/list
+response shape need API examples before implementing the UI integration. See
+[`knowledge_template_api_analysis.md`](knowledge_template_api_analysis.md).
 
 ### Agent-assisted Knowledge creation UI
 
@@ -338,9 +375,9 @@ inputs, and adds a reviewable agent-planning stage:
 
 The interface must distinguish the model's recommendation from the
 deterministic validation verdict and show when a human decision is required.
-The current local UI is connected to upload, capability, download and
-LiteLLM planning APIs. It displays a reviewable plan and body, but does not
-submit knowledge creation or call Structure Validation yet.
+The former local UI prototype was removed at the user's request on
+9 December 2026. This section describes the intended interface, not current
+source code.
 
 ### Inputs
 
@@ -1079,6 +1116,14 @@ control, processing cost and latency.
 Agents communicate through versioned, typed contracts rather than
 unconstrained natural-language messages alone.
 
+The first implementation of this shared foundation is tracked in
+[`phase_2_common_agentic_foundation.md`](phase_2_common_agentic_foundation.md).
+Its current Pydantic contracts are in
+`intelligent_search/core/contracts.py`; its local durable task/event store is
+in `intelligent_search/core/state_store.py`. This common runtime is being
+built independently of Knowledge and Search API response gaps. The examples
+below remain illustrative until the agent-specific contracts are finalized.
+
 ### Common agent request
 
 ```json
@@ -1171,6 +1216,23 @@ GET                     `/api/v1/agentic/agents`                   List availabl
 ----------------------------------------------------------------------------------------
 
 ### Knowledge APIs
+
+The currently supplied Knowledge API contract is documented in
+[`knowledge_api_openapi_analysis.md`](knowledge_api_openapi_analysis.md).
+User-provided live examples confirm that `POST /api/v1/knowledge/create`
+returns both `job_id` and `knowledge_id`, `GET /api/v1/knowledge/fetchJob`
+returns job and per-stage progress, and the file download endpoint returns
+PDF bytes (`application/pdf`). The Checker Agent records per-chunk decisions
+through `PUT /api/v1/knowledge/{knowledgeId}/chunks`. The knowledge remains
+`under_review` until every chunk is approved; only then is the complete
+knowledge approved. Embedding runs after complete approval when enabled,
+followed by activation; without embedding, activation follows complete
+approval. Knowledge is searchable only when `/api/v1/knowledge/get` reports
+`status: "active"` and `is_active: true`. The runtime `fetchJob.status_id` is
+a string label such as `in_progress` or `failed`; use that field value when
+interpreting job records. The OpenAPI route
+table below is an earlier proposed design and must not be
+mistaken for the live API contract.
 
 ---
 
@@ -1276,12 +1338,12 @@ the configured auth scheme, and that the token is stored without a `Bearer`
 prefix (the client adds it). Process environment variables override `.env`.
 HTTP 403 indicates an accepted credential may lack catalogue read permission.
 
-### Local UI planning integration (implemented)
+### Local UI planning integration (prototype removed)
 
-The local UI backend at `intelligent_search/web/app.py` serves its packaged page
-from `intelligent_search/web/index.html` at `/` and `/ui`, and exposes `GET /api/health`,
+The former local UI prototype exposed `GET /api/health`,
 `GET /api/capabilities`, `POST /api/upload`, `POST /api/plan`, and
-`GET /api/tasks/{task_id}`. Selecting
+`GET /api/tasks/{task_id}`. Its source was removed at the user's request on
+9 December 2026. Selecting
 PDFs calls the local upload route, which forwards the files as repeated
 multipart `files` fields to `POST /api/v1/knowledge/files/upload`. It returns the real
 `file_id`, `file_ver_id`, and a page count measured from each PDF. The UI sets
@@ -1298,7 +1360,7 @@ returns a document perspective, strategy ID, parameters, extraction/embedding
 choices, rationale, and warnings; the Knowledge Processing Agent validates
 those values before the UI displays the generated request body. User-selected
 extraction and embedding settings are enforced as constraints.
-The request enters `OrchestratorAgent`, which records a task in the local
+In that prototype, the request entered `OrchestratorAgent`, which recorded a task in the local
 SQLite workflow store, delegates the planning task to
 `KnowledgeProcessingAgent`, and records `received`, `delegated`,
 `in_progress`, `plan_ready`, or `failed` state. The returned task ID is shown
@@ -1310,7 +1372,9 @@ replacement for the production durable orchestration store or Oracle schema.
 The Knowledge Processing Agent also builds and revalidates the final create
 request body from its plan and the live catalogue. It remains a review-only
 preview: the create endpoint and processing status contract have not been
-provided, so no knowledge creation or processor dispatch occurs.
+provided, so no knowledge creation or processor dispatch occurred. This
+prototype implementation has been removed; this section is retained as a
+record of its former behavior and design intent.
 The planner sends OpenAI-compatible chat-completion HTTP requests directly to
 the organization LiteLLM endpoint using Python standard-library HTTP; no
 LiteLLM Python package is required. Configure `LITELLM_API_BASE`,
@@ -1369,25 +1433,32 @@ schema, and avoid persisting raw document content in validation history.
 
 ### Search APIs
 
----
 
-  Method                  Endpoint                           Purpose
+The following are the existing application-facing Search API routes supplied
+in the OpenAPI contract (`api/search_openapi.json):
 
----
+| Method | Route | Purpose |
+|---|---|---|
+| POST | `/api/v1/search/config/save` | Save Search configuration |
+| PUT | `/api/v1/search/config/update` | Update Search configuration |
+| GET | `/api/v1/search/config/get/{configId}` | Read one configuration |
+| GET | `/api/v1/search/config` | List/filter configurations |
+| DELETE | `/api/v1/search/config/delete/{configId}` | Delete configuration |
+| GET | `/api/v1/search/knowledge_params/{knowledgeName}` | Read knowledge search parameters |
+| POST | `/api/v1/search/config/action/{searchId}` | Checker approve/send-back action |
+| POST | `/api/v1/search/query/test` | Test a proposed retrieval configuration |
+| POST | `/api/v1/search/query/test/checker` | Run a checker-context test query |
+| POST | `/api/v1/search/query` | Execute production query with saved config |
+| GET | `/api/v1/search/dropdown_values` | Read UI dropdown values |
 
-  POST                    `/api/v1/search/agentic-query`     Submit natural-language
-                                                             agentic search
-
-  POST                    `/api/v1/search/retrieval`         Execute structured
-                                                             retrieval
-
-  POST                    `/api/v1/search/evaluate`          Evaluate search/answer
-
-  POST                    `/api/v1/search/feedback`          Submit feedback
-
-GET                     `/api/v1/search/tasks/{task_id}`   Retrieve search task
-                                                             status
--------------------------------------------------------------------
+Do not assume additional routes such as `agentic-query`, `retrieval`,
+`evaluate`, `feedback`, or task polling exist unless a later API contract
+confirms them. Production query uses a saved `search_config_id`; query
+configuration can be trialed through `/query/test`. The supplied OpenAPI has
+no `servers` entry and leaves several response bodies generic, so resolve
+those gaps before building production response handling. See
+[`search_api_openapi_analysis.md`](search_api_openapi_analysis.md) for
+request schemas, constraints, and remaining questions.
 
 Keep conventional deterministic APIs available. Do not force simple
 operations through an LLM when a direct API is better.
@@ -1988,7 +2059,7 @@ five-processor Knowledge pipeline with LLM calls.
 |---|---|
 | Orchestration | Add a shared Supervisor/orchestrator that accepts objectives, delegates to specialist agents, observes results, and supports bounded re-planning, retry, cancellation and escalation. |
 | Durable state | Persist task, run, step, checkpoint, budget, approval and outcome state. Keep task, agent-step, existing processor/job and Checker statuses distinct. |
-| Tool adapters | Wrap current Knowledge, Search, Resource and job-status capabilities in typed, versioned tools with authorization, scope enforcement, side-effect class, idempotency, timeout, retry and audit behavior. No direct agent access to Oracle, MinIO, Kafka or Elasticsearch. |
+| Tool adapters | Wrap only application-facing Knowledge and Search APIs in typed, versioned tools with authorization, scope enforcement, side-effect class, idempotency, timeout, retry and audit behavior. No direct agent access to processor services, Vector Service, Oracle, MinIO, Kafka or Elasticsearch. |
 | Knowledge API configuration | Load origin, base path, strategy-master path, strategy-parameter path template, JWT authentication settings and timeout from environment configuration. The supplied path is `/api/v1/knowledge`; obtain the host and exact route contracts before implementing calls. Fetch strategy/parameter data at runtime; do not hardcode catalogue values in `.env`. |
 | Agentic Search | Add query planning, adaptive lexical/semantic/hybrid/custom retrieval selection, evidence packaging, answer generation, citation checking, bounded additional retrieval and abstention. Retain direct deterministic Search APIs. |
 | Agentic Knowledge | Add document profiling and supported configuration selection, then submit through the existing Knowledge API and monitor its job. Preserve PDFLens via Data Extractor, parallel Chunking/Visual Intelligence, consolidation join and the persisted conditional embedding branch. |
@@ -2070,7 +2141,7 @@ evidence and exposes execution/cost metrics.
   against the current Knowledge API responses.
 - Record the resulting `ACCEPTED`, `REJECTED` or `HUMAN_REVIEW` plan verdict
   before any Knowledge API side effect.
-- Build approved tool adapters around the existing Knowledge API and five-processor pipeline.
+- Build approved tools around the Knowledge API; that API dispatches and owns the existing five-processor pipeline.
 - Implement strategy selection with explicit constraints.
 - Integrate the external PDFLens extraction step through Data Extractor.
 - Model Chunking and Visual Intelligence as parallel branches with a Data Consolidator join.
