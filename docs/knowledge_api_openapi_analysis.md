@@ -1,8 +1,7 @@
 # Knowledge API OpenAPI Analysis
 
-**Source:** [`api/knowledge_openapi.json`](api/knowledge_openapi.json)  
-**Prior source:** [`api/knowledge_openapi_before_templates.json`](api/knowledge_openapi_before_templates.json)  
-**Specification:** OpenAPI 3.1.0, Intelligent Search API v1.0.0  
+**Source:** [`../api_specs/knowledge_openapi.json`](../api_specs/knowledge_openapi.json)
+**Specification:** OpenAPI 3.1.0, Intelligent Search API v1.0.0
 **Scope:** Knowledge APIs only. This spec contains no Search or Vector Service API.
 
 ## 1. What the spec tells us

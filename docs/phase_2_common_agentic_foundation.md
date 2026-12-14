@@ -14,7 +14,7 @@ provides a single HTTP adapter for the organization's LiteLLM endpoint.
 |---|---|---|
 | 2.1 Standard request/response | Versioned Pydantic `AgentRequest`, `AgentResponse`, execution limits, decisions, metrics, errors and human-action contracts | Freeze agent-specific input/output schemas and examples after the Supervisor and first specialist contracts are agreed |
 | 2.2 Shared components | Agent protocol and bounded runner; typed allow-listed tool registry; backend grant checks for read/write tools; metadata-only tool audit sink with SQLite event-store adapter; versioned prompt registry; LiteLLM OpenAI-compatible HTTP client; strict structured-output parser; retry/timeout policy helpers; trace context | Enforce tool/token/cost budgets end-to-end; define the initial prompt catalog; add HTTP error normalization and service lifecycle wiring |
-| 2.3 Persistent workflow state | SQLite WAL store, optimistic revisions, allowed workflow transitions, task snapshots, budget counters and append-only execution/tool audit events | Add list/recovery queries, schema migrations, retention policy, and production database selection before multi-instance deployment |
+| 2.3 Persistent workflow state | SQLite store implemented with SQLAlchemy ORM models and ORM queries, optimistic revisions, allowed workflow transitions, task snapshots, budget counters and append-only execution/tool audit events | Add list/recovery queries, schema migrations, retention policy, and production database selection before multi-instance deployment |
 | 2.4 Tool permissions | Tool definitions carry side-effect class, agent allowlist and optional scope; authorizer denies writes unless backend context explicitly grants the tool | Bind grants to authenticated user/realm policy and the Knowledge/Search API adapter contracts |
 
 ## Runtime boundaries
@@ -31,13 +31,16 @@ provides a single HTTP adapter for the organization's LiteLLM endpoint.
   documents. API calls and domain agents are not implemented in this phase.
 - SQLite provides durable local development state. Use a shared production
   database before running multiple application instances.
+- Persistence code uses SQLAlchemy ORM models and ORM queries. Do not add
+  handwritten SQL strings to application code.
 
 ## Files
 
 - `intelligent_search/core/contracts.py` — shared versioned Pydantic contracts.
 - `intelligent_search/core/runner.py` — bounded agent invocation and state
   updates.
-- `intelligent_search/core/state_store.py` — SQLite task state and event log.
+- `intelligent_search/core/state_store.py` — ORM-based SQLite task state and event log.
+- `intelligent_search/database/models.py` — SQLAlchemy ORM table mappings.
 - `intelligent_search/core/tools.py` — typed registry, authorization and audit.
 - `intelligent_search/core/structured_output.py` — strict JSON/schema parser.
 - `intelligent_search/core/llm.py` — organization LiteLLM HTTP adapter.

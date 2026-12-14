@@ -1,7 +1,7 @@
 # Search API OpenAPI Analysis
 
-**Source:** [Search API OpenAPI](api/search_openapi.json)  
-**Specification:** OpenAPI 3.1.0, Intelligent Search API v1.0.0  
+**Source:** [Search API OpenAPI](../api_specs/search_openapi.json)
+**Specification:** OpenAPI 3.1.0, Intelligent Search API v1.0.0
 **Scope:** 11 application-facing Search API operations. The spec has no `servers` entry, so the API origin must be configured separately.
 
 ## 1. Agent tool boundary

@@ -1,9 +1,8 @@
 # Knowledge Template API Analysis
 
-**Specification:** [Current Knowledge API OpenAPI](api/knowledge_openapi.json)  
-**Previous version:** [OpenAPI before template routes](api/knowledge_openapi_before_templates.json)  
-**Analysis date:** 10 December 2026  
-**Implementation status:** Documentation only; implementation folders remain empty.
+**Specification:** [Current Knowledge API OpenAPI](../api_specs/knowledge_openapi.json)
+**Analysis date:** 10 December 2026
+**Implementation status:** API contract documented; no template-specific implementation is present.
 
 ## 1. Template concept
 

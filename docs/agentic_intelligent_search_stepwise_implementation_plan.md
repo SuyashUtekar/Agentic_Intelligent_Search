@@ -37,9 +37,10 @@ API details were inventoried in
   response details are supplied.
 
 - Phase 2 common foundation: **in progress**; shared Pydantic contracts,
-  agent runner, SQLite workflow/event store, tool registry and authorization
-  hooks, LiteLLM HTTP client, prompt registry, structured-output parser,
-  retry/timeout helpers, and trace context are implemented. End-to-end budget
+  agent runner, SQLAlchemy ORM-backed SQLite workflow/event store, tool
+  registry and authorization hooks, LiteLLM HTTP client, prompt registry,
+  structured-output parser, retry/timeout helpers, and trace context are
+  implemented. End-to-end budget
   enforcement, authenticated authorization wiring, app lifecycle, and a
   bounded-tool execution walkthrough remain. See
   [Phase 2 foundation](phase_2_common_agentic_foundation.md).

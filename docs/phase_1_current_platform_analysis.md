@@ -59,7 +59,7 @@ Base origin and prefix were supplied as `https://knowledge-api-ai-platform-dev.a
 
 The full route, schema, agent-tool mapping and OpenAPI quality review is in
 [`knowledge_api_openapi_analysis.md`](knowledge_api_openapi_analysis.md). The
-current source specification is preserved at [`api/knowledge_openapi.json`](api/knowledge_openapi.json); the earlier version is retained as [`api/knowledge_openapi_before_templates.json`](api/knowledge_openapi_before_templates.json).
+current source specification is preserved at [`../api_specs/knowledge_openapi.json`](../api_specs/knowledge_openapi.json).
 
 ### Supplied chunking values
 
@@ -98,7 +98,7 @@ contracts.
 
 ## 5. Search API inventory
 
-The supplied OpenAPI is copied to [`api/search_openapi.json`](api/search_openapi.json) and summarized in the [Search API analysis](search_api_openapi_analysis.md). It documents 11 application-facing operations for Search configuration CRUD/listing, knowledge parameters, checker actions, test/production queries, and dropdown values. Production search takes a saved `search_config_id`; the test route accepts configuration parameters. Agents call these Search APIs only; Vector Service and Elasticsearch remain internal.
+The supplied OpenAPI is copied to [`../api_specs/search_openapi.json`](../api_specs/search_openapi.json) and summarized in the [Search API analysis](search_api_openapi_analysis.md). It documents 11 application-facing operations for Search configuration CRUD/listing, knowledge parameters, checker actions, test/production queries, and dropdown values. Production search takes a saved `search_config_id`; the test route accepts configuration parameters. Agents call these Search APIs only; Vector Service and Elasticsearch remain internal.
 
 **Phase 1.2 is partially analyzed.** The request contracts and route inventory are available. Do not implement response parsing or retrieval against assumptions: important response schemas are generic, the API origin is absent, and authorization/filter semantics need confirmation. No separate Vector Service contract is needed for the agent tool boundary.
 

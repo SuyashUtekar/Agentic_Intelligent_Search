@@ -1119,8 +1119,9 @@ unconstrained natural-language messages alone.
 The first implementation of this shared foundation is tracked in
 [`phase_2_common_agentic_foundation.md`](phase_2_common_agentic_foundation.md).
 Its current Pydantic contracts are in
-`intelligent_search/core/contracts.py`; its local durable task/event store is
-in `intelligent_search/core/state_store.py`. This common runtime is being
+`intelligent_search/core/contracts.py`; its local durable task/event store
+uses SQLAlchemy ORM mappings in `intelligent_search/database/models.py` and
+the store adapter in `intelligent_search/core/state_store.py`. This runtime is being
 built independently of Knowledge and Search API response gaps. The examples
 below remain illustrative until the agent-specific contracts are finalized.
 
@@ -1435,7 +1436,7 @@ schema, and avoid persisting raw document content in validation history.
 
 
 The following are the existing application-facing Search API routes supplied
-in the OpenAPI contract (`api/search_openapi.json):
+in the [Search OpenAPI contract](../api_specs/search_openapi.json):
 
 | Method | Route | Purpose |
 |---|---|---|
