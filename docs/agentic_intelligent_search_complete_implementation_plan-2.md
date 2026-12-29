@@ -32,6 +32,15 @@ The platform has exactly two primary business modules:
 A shared **Agentic Orchestration Layer** coordinates work across both
 modules.
 
+Business use cases, conversion requirements, governance requirements and
+success measures, including recurring RAG challenges and the platform/API
+capabilities needed to address them, are maintained in the
+[`Agentic IS business requirements`](agentic_is_business_requirements.md).
+For a consolidated, reader-first explanation of the business journeys,
+architecture, API boundaries, current implementation status and remaining
+decisions, see the
+[`Agentic IS human-centred guide`](agentic_intelligent_search_reader_guide.md).
+
 ### Target logical agents
 
     \# Agent                                  Module
@@ -62,6 +71,12 @@ The central principle is:
 ### Goals
 
 - Accept user objectives expressed in natural language.
+- Make the application itself goal-driven: the Supervisor owns a resumable
+  user task, adapts the path as it observes results, and asks the user for
+  missing information or decisions when needed.
+- Show the active plan, current work, decisions, questions and outcomes in an
+  interactive task workspace where the user can answer, correct, approve or
+  stop the task.
 - Plan multi-step Knowledge and Search tasks.
 - Select tools and strategies based on context.
 - Execute operations through authorized APIs and services.
@@ -108,6 +123,7 @@ The central principle is:
    source references, configuration snapshots and acceptance criteria.
 7. **Bounded autonomy:** Every loop has iteration, time, token, cost
    and action limits.
+
 8. **Human escalation:** Sensitive, uncertain, high-impact or
    repeatedly failing cases are escalated.
 9. **Versioned knowledge:** Changes create controlled versions rather
@@ -116,6 +132,40 @@ The central principle is:
 11. **No unnecessary agents:** Capabilities that do not need independent
     reasoning remain services or workflow nodes.
 12. **Model independence:** Agent logic uses an approved model gateway.
+
+### Application-level agentic experience
+
+Agentic behavior is part of the application interaction model. The user
+starts with an outcome such as “make these files searchable” or “find the
+policy for this question.” The Supervisor interprets that goal, resolves
+missing details, chooses agents and tools, observes their outputs, and adapts
+the next step. It may continue, ask, wait for approval, retry within policy,
+re-plan or finish. The UI displays this task state and provides the user's
+response controls; its content adapts to the current task.
+
+Structured UI controls remain available when they improve clarity, such as
+page ranges, extraction settings, knowledge selection, review of a proposed
+request, and approval. The Supervisor decides when each control is needed and
+records the user's answer in workflow state. API calls remain typed and
+permission-checked. The application is agentic through goal interpretation
+and adaptive task coordination; routine upload, validation, persistence and
+API execution remain controlled operations.
+
+```mermaid
+flowchart LR
+    U[User goal or new answer] --> W[Interactive task workspace]
+    W --> S[Supervisor reads goal and durable state]
+    S --> D{Choose next step}
+    D -->|Need information| Q[Ask user and wait]
+    D -->|Need specialist work| A[Call selected agent]
+    D -->|Authorized operation| T[Call typed API tool]
+    A --> O[Observe and persist result]
+    T --> O
+    Q --> S
+    O --> S
+    D -->|Goal met or blocked| F[Report, escalate or finish]
+    F --> W
+```
 
 ### 3.1 Adaptive decisions and deterministic execution boundary
 
@@ -356,28 +406,56 @@ response schemas are also empty, so the template ID and retrieval/list
 response shape need API examples before implementing the UI integration. See
 [`knowledge_template_api_analysis.md`](knowledge_template_api_analysis.md).
 
-### Agent-assisted Knowledge creation UI
+### Agentic application task workspace
 
-The Knowledge creation UI keeps the existing file, extraction and embedding
-inputs, and adds a reviewable agent-planning stage:
+Both Knowledge and Search use one goal-driven task workspace. The user starts
+from an objective and the Supervisor controls the task lifecycle. The UI
+renders task events as they arrive and offers controls that match the current
+agent decision: answer a clarification, choose or edit settings, approve a
+write action, inspect evidence, retry an allowed step, or stop. The screen
+does not force every user through the same ordered set of pages.
 
-1. **Source files:** upload PDFs and select page ranges per file.
-2. **Knowledge setup:** enter the knowledge name, extraction options and
-   whether embeddings are enabled; select an approved embedding model when
-   enabled.
-3. **Agent plan:** show the Knowledge Processing Agent's progress as it checks
-   file access, profiles/prepares supported multimodal inputs, reads the live
-   chunking strategy/parameter APIs, asks Qwen3.5 for a plan, and validates the
-   proposal.
-4. **Review:** show the document perspective, selected strategy and parameters,
-   validation results and final plan verdict. Only an accepted plan can be
-   submitted to the Knowledge API.
+For Search, a user can ask a question and optionally restrict knowledge. The
+Supervisor and planning agent discover active, authorized knowledge and decide
+whether a clarification or selection is needed. The workspace can show the
+search plan, selected knowledge and progress, then display the grounded answer
+with source references. Retrieval refinement appears only when evidence or
+policy calls for another bounded search.
 
-The interface must distinguish the model's recommendation from the
-deterministic validation verdict and show when a human decision is required.
-The former local UI prototype was removed at the user's request on
-9 December 2026. This section describes the intended interface, not current
-source code.
+### Knowledge creation in the task workspace
+
+The Knowledge experience starts from a user goal, for example “create
+searchable knowledge from these files.” It is not a mandatory wizard with the
+same page sequence for every task. The Supervisor determines which information
+is already available, asks for missing required details, and chooses when to
+show the existing structured controls for page ranges, extraction settings,
+embedding and knowledge name.
+
+The workspace presents:
+
+- The user's goal and current task status.
+- The current plan and why each next step is needed.
+- Agent/API progress and any blockers, without exposing internal secrets.
+- A review panel when the agent proposes the document perspective, chunking
+  strategy, parameters, or final create request.
+- Clear controls to answer a question, edit settings, approve an authorized
+  action, request a change, or stop the task.
+- Durable history so the task can resume after a pause or application restart.
+
+For example, after file upload the Knowledge Processing Agent retrieves
+supported chunking strategies/parameters, profiles the files, asks Qwen3.5 for
+a constrained plan, and validates it. The Supervisor shows the proposal when
+user review is needed. Once the user accepts the create action, the Knowledge
+API starts processing and the workspace follows job progress. After processing,
+the Checker Agent evaluates chunks; the knowledge stays `under_review` until
+all chunks are approved, then embedding and activation proceed according to
+the configured mode. The Supervisor confirms active status before reporting
+that the knowledge is searchable.
+
+The interface distinguishes model recommendations from deterministic
+validation and API results. The former local UI prototype was removed at the
+user's request on 9 December 2026. This describes the intended product
+experience, not current source code.
 
 ### Inputs
 
@@ -1207,6 +1285,9 @@ Exact naming should follow application conventions.
   GET                     `/api/v1/agentic/tasks/{task_id}/events`   Retrieve execution
                                                                      events
 
+  POST                    `/api/v1/agentic/tasks/{task_id}/input`    Submit an answer,
+                                                                     correction or decision
+
   POST                    `/api/v1/agentic/tasks/{task_id}/cancel`   Request cancellation
 
   POST                    `/api/v1/agentic/tasks/{task_id}/resume`   Resume a paused task
@@ -1215,6 +1296,10 @@ Exact naming should follow application conventions.
 GET                     `/api/v1/agentic/agents`                   List available
                                                                      agents/capabilities
 ----------------------------------------------------------------------------------------
+
+These are proposed Agentic IS application endpoints, not routes in the
+existing Knowledge or Search OpenAPI files. They let the user interact with
+one durable task while the Supervisor adapts its next step.
 
 ### Knowledge APIs
 
@@ -2065,7 +2150,7 @@ five-processor Knowledge pipeline with LLM calls.
 | Agentic Search | Add query planning, adaptive lexical/semantic/hybrid/custom retrieval selection, evidence packaging, answer generation, citation checking, bounded additional retrieval and abstention. Retain direct deterministic Search APIs. |
 | Agentic Knowledge | Add document profiling and supported configuration selection, then submit through the existing Knowledge API and monitor its job. Preserve PDFLens via Data Extractor, parallel Chunking/Visual Intelligence, consolidation join and the persisted conditional embedding branch. |
 | Qwen3.5 plan selection | Route authorized text/image inputs through the organization LiteLLM deployment. Fetch the strategy master and parameter schemas through Knowledge APIs first; require Qwen output to reference only those supplied choices. Treat raw-PDF support and multimodal request shape as deployment-specific. |
-| Knowledge creation UI | Extend the existing three-page flow with agent-plan progress and a review/verdict stage. Keep source/page-range and extraction/embedding inputs; show a pending state until real backend results arrive, and never fabricate catalogue, proposal, or verdict data. |
+| Agentic task workspace | Make the application goal-driven across Knowledge and Search. Let the Supervisor request only missing inputs, choose when to show structured controls, stream durable task events, and support user answers, corrections, approvals and stop requests. Preserve source/page-range and extraction/embedding controls without forcing the same page sequence for every task. |
 | Structure validation | Integrate the existing Structure Validation Agent as a supporting service. Add a validate-only endpoint and a versioned Knowledge Plan Proposal schema; keep live Oracle-backed strategy/parameter validation in Intelligent Search. Do not use its current LLM-backed `/v1/extract` route as a pure validator. |
 | Plan verdict | Add deterministic `ACCEPTED`, `REJECTED` and `HUMAN_REVIEW` outcomes after structure validation, live catalogue checks and policy checks. Only accepted plans can be submitted to the Knowledge API. |
 | Quality and Checker | Add post-processing quality reports and independent checks against actual artifacts and immutable configuration snapshots. Implement `APPROVED`, `REJECTED` and `HUMAN_REVIEW`; keep mandatory checks deterministic and model judgments advisory/calibrated. |

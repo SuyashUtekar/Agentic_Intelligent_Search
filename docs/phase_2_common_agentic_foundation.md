@@ -7,6 +7,9 @@ Phase 2 creates the common runtime that every specialist agent will use. It
 keeps agent inputs and outputs typed, stores workflow progress outside model
 conversation history, restricts tools through backend authorization, and
 provides a single HTTP adapter for the organization's LiteLLM endpoint.
+The product target is an application-level agentic task workspace: Phase 3
+will connect this foundation to a Supervisor that adapts the user's journey
+and reports progress through task events.
 
 ## Implemented in this increment
 

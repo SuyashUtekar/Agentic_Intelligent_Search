@@ -5,6 +5,10 @@
 **Architecture:** Two business modules, six logical agents, existing processing and retrieval infrastructure  
 **Status:** Phase 1 discovery is partial; Phase 2 common foundation is in progress.
 
+For a consolidated, plain-language overview of the business journeys,
+architecture, API boundaries and open decisions, see the
+[Agentic IS human-centred guide](agentic_intelligent_search_reader_guide.md).
+
 ### Repository execution tracker
 
 This tracked copy is the working implementation guide. The original supplied
@@ -71,6 +75,15 @@ A shared **Supervisor Agent** coordinates both modules.
 | 6 | Answer Generation & Evaluation Agent | Search | Evidence-grounded answer generation and evaluation |
 
 **Architecture boundary:** Agents are the reasoning and decision-making layer. The only agent tools are application-facing Knowledge and Search APIs. The Knowledge API owns Knowledge job creation and dispatches the existing five Kafka processors internally; agents do not call processor, Kafka, Oracle, MinIO, Elasticsearch, or Vector Service interfaces directly.
+
+**Application-level agentic behavior:** The user-facing application is
+goal-driven, not a fixed sequence of pages that merely invokes an agent at one
+step. The Supervisor is the application runtime's decision-maker: it interprets
+the user's objective, asks for missing information, selects and orders agents
+and API tools based on current state, observes results, and chooses whether to
+continue, re-plan, pause for approval, or finish. The UI presents that living
+plan and lets the user answer, review, approve, correct, or stop it. Forms,
+permissions, API execution and persistence remain explicit and controlled.
 
 ## 2. Existing components to reuse
 
@@ -167,6 +180,9 @@ for implemented scope and remaining exit criteria. Phase 2 is not complete.
 
 **Objective:** Establish consistent interfaces, state, security and observability for all agents.
 
+For the business case, product use cases and measurable requirements, see the
+[Agentic IS business requirements](agentic_is_business_requirements.md).
+
 ### Step 2.1 – Define standard agent request and response
 
 Illustrative request:
@@ -232,19 +248,30 @@ Give each agent only the tools it needs. Enforce authorization in APIs and servi
 
 ## Phase 3 – Implement the Supervisor Agent
 
-**Objective:** Build the central coordinator for both modules.
+**Objective:** Build the application-level agentic runtime and central
+coordinator for both modules. A request enters as a user goal and remains one
+resumable application task while the Supervisor decides what should happen
+next.
 
-### Step 3.1 – Implement request classification
-Classify requests into supported workflow types:
+### Step 3.1 – Interpret user goals and resolve missing information
+Accept an objective plus user scope, attachments/selections and conversation
+references. Classify likely work into supported workflow types:
 - Knowledge creation or management.
 - Knowledge job status inquiry.
 - Search request.
 - Search configuration operation.
 - Unsupported or ambiguous request.
 
-Use deterministic rules for unambiguous operations and semantic classification where useful.
+Use explicit rules for clear commands and semantic interpretation where the
+intent needs reasoning. Ask only for required information that is still
+missing; keep the task open while awaiting the user's answer.
 
-### Step 3.2 – Implement agent routing
+### Step 3.2 – Build and adapt the task plan
+Create a short plan from the goal, policy, available agents/tools and current
+workflow state. The Supervisor may change the next step after an agent or API
+result. Enforce configured step, tool, time, token and cost limits.
+
+### Step 3.3 – Route to agents and tools
 
 | Request/workflow | Initial delegation |
 |---|---|
@@ -254,7 +281,7 @@ Use deterministic rules for unambiguous operations and semantic classification w
 | Refine retrieval | Retrieval Optimization Agent |
 | Generate/evaluate answer | Answer Generation & Evaluation Agent |
 
-### Step 3.3 – Implement workflow coordination
+### Step 3.4 – Coordinate the application session
 The Supervisor:
 - Creates and updates workflow state.
 - Invokes agents and passes validated outputs.
@@ -263,8 +290,13 @@ The Supervisor:
 - Applies bounded retry policies.
 - Escalates to a human when required.
 - Maintains an auditable execution history.
+- Streams meaningful progress, questions and decisions to the UI.
+- Accepts user answers, corrections, approvals and stop requests as new
+  events in the same task.
+- Pauses when a decision or authorization is required, then resumes from
+  durable state.
 
-### Step 3.4 – Integrate the existing `fetch_job` API
+### Step 3.5 – Integrate the existing `fetch_job` API
 1. Receive the `job_id` from knowledge creation.
 2. Persist the `job_id` in workflow state.
 3. Call `fetch_job` using its actual API contract.
@@ -275,12 +307,18 @@ The Supervisor:
 
 Use bounded polling, configurable intervals, backoff, maximum elapsed time and cancellation handling. Avoid a tight polling loop. If the API returns only an overall status, do not assume processor-level fields exist.
 
-### Step 3.5 – Implement recovery
+### Step 3.6 – Implement recovery
 On service restart, resume from persisted workflow state and reconcile the job through `fetch_job` before continuing.
 
-**Deliverables:** Supervisor, request routing, workflow transitions, `fetch_job` integration, timeout/retry/escalation and recovery behaviour.
+**Deliverables:** Supervisor as the application-level agentic runtime, user-goal
+intake and clarification, adaptive planning/routing, a task event/progress
+contract for the UI, workflow transitions, `fetch_job` integration,
+timeout/retry/escalation and recovery behaviour.
 
-**Exit criterion:** Supervisor can route a test request and monitor an existing knowledge job to a terminal state.
+**Exit criterion:** A user can give a goal, answer a follow-up, review/approve
+an action, see progress, and resume or stop the task; the Supervisor makes
+context-dependent next-step decisions and persists them while monitoring an
+existing Knowledge job.
 
 ## Phase 4 – Implement the Knowledge Processing Agent
 
